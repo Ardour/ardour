@@ -132,7 +132,7 @@ class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR
 	static PBD::Signal<void (ARDOUR::StripableNotificationListPtr)> StripableSelectionChanged;
 
 	typedef std::list<CPDeviceIdentifier> SupportedDevices;
-	SupportedDevices const & devices() const { return _devices; }
+	std::list<CPDeviceIdentifier> devices() const;
 
 	ControlProtocolInfo* cpi_by_name (std::string) const;
 
