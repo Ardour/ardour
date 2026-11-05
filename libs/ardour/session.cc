@@ -3653,6 +3653,11 @@ Session::new_route_from_template (uint32_t how_many, PresentationInfo::order_t i
 }
 
 void
+Session::add_folders (StripableList& new_folders)
+{
+}
+
+void
 Session::add_routes (RouteList& new_routes, bool input_auto_connect, bool output_auto_connect, PresentationInfo::order_t order)
 {
 	try {
