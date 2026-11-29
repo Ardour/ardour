@@ -793,6 +793,9 @@ LaunchKey4::handle_midi_controller_message (MIDI::Parser& parser, MIDI::EventTwo
 		case Undo:
 			undo_press ();
 			break;
+		case Metronome:
+			metronome_press ();
+			break;
 		case Play:
 			if (device_pid == 0x213) {
 				/* Mini version only play button, so toggle */
@@ -2208,6 +2211,12 @@ LaunchKey4::undo_press ()
 	} else {
 		undo ();
 	}
+}
+
+void
+LaunchKey4::metronome_press ()
+{
+	toggle_click ();
 }
 
 void
