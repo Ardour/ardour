@@ -34,8 +34,6 @@ VCAFolder::VCAFolder (std::shared_ptr<VCA> vca, Session & s, std::string const &
 			_contents.push_back (s);
 		}
 	}
-
-	gather ();
 }
 
 int

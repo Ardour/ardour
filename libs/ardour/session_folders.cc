@@ -26,6 +26,14 @@ using namespace ARDOUR;
 void
 Session::add_folders (FolderList& new_folders)
 {
+	/* This can't be done in a folder constructor because it requires
+	   shared_from_this() to work.
+	*/
+
+	for (auto const & f : new_folders) {
+		f->gather ();
+	}
+
 	{
 		PBD::RWLock::WriterLock wl (_folder_lock);
 		_folders.insert (_folders.end(), new_folders.begin(), new_folders.end());
