@@ -66,6 +66,7 @@ protected:
 	bool on_motion_notify_event (GdkEventMotion*);
 	bool on_expose_event (GdkEventExpose*);
 
+	void on_unmap ();
 	void on_size_request (Gtk::Requisition*);
 	void on_size_allocate (Gtk::Allocation&);
 

@@ -566,6 +566,16 @@ APianoKeyboard::on_motion_notify_event (GdkEventMotion* event)
 	return true;
 }
 
+void
+APianoKeyboard::on_unmap ()
+{
+	if (_note_being_pressed_using_mouse >= 0) {
+		release_key (_note_being_pressed_using_mouse);
+		_note_being_pressed_using_mouse = -1;
+	}
+	Gtk::DrawingArea::on_unmap ();
+}
+
 bool
 APianoKeyboard::on_expose_event (GdkEventExpose* event)
 {
