@@ -679,7 +679,7 @@ LaunchKey4::handle_midi_controller_message (MIDI::Parser& parser, MIDI::EventTwo
 
 	/* Shift being pressed can change everything */
 
-	if (ev->controller_number == 0x48) {
+	if (ev->controller_number == 0x3f) {
 		if (ev->value) {
 			shift_pressed = true;
 		} else {
