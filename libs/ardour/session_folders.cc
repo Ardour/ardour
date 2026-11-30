@@ -77,7 +77,7 @@ Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableLis
 				build_folders (order, ff, stripables);
 			} else {
 				/* Assign this stripable a position "under" the folder */
-				fc->set_presentation_order (order);
+				fc->set_presentation_order (order, true);
 				++order;
 			}
 		}
