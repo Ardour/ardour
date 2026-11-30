@@ -65,6 +65,9 @@ protected:
 	bool on_button_release_event (GdkEventButton*);
 	bool on_motion_notify_event (GdkEventMotion*);
 	bool on_expose_event (GdkEventExpose*);
+	bool on_touch_begin_event (GdkEventTouch*);
+	bool on_touch_update_event (GdkEventTouch*);
+	bool on_touch_end_event (GdkEventTouch*);
 
 	void on_unmap ();
 	void on_size_request (Gtk::Requisition*);
@@ -94,7 +97,7 @@ private:
 
 	struct PKNote {
 		PKNote ()
-		        : pressed (false)
+		        : pressed (0)
 		        , sustained (false)
 		        , white (false)
 		        , x (0)
@@ -102,7 +105,7 @@ private:
 		        , h (0)
 		{}
 
-		bool pressed;   /* true if key is in pressed down state. */
+		int  pressed;   /* >0 if key is in pressed down state; count input sources for this key. */
 		bool sustained; /* true if note is sustained. */
 		bool white;     /* true if key is white; 0 otherwise. */
 		int  x;         /* Distance between the left edge of the key and the left edge of the widget, in pixels. */
@@ -129,6 +132,7 @@ private:
 
 	PianoKeyBindings           _keyboard_layout;
 	std::map<std::string, int> _note_stack;
+	std::map<guint, int>       _touched_notes;
 
 	/* these are only valid during expose/draw */
 	PangoFontDescription* _font_cue;
