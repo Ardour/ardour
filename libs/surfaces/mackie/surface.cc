@@ -116,6 +116,7 @@ Surface::Surface (MackieControlProtocol& mcp, const std::string& device_name, ui
 	, _last_master_gain_written (-0.0f)
 	, _has_master_display (false)
 	, _has_master_meter (false)
+	, last_segment (-1)
 	, connection_state (0)
 	, is_qcon (false)
 	, is_v1m (false)
@@ -580,7 +581,10 @@ Surface::master_meter_changed ()
 		/* we can use up to 13 segments */
 
 		segment = lrintf ((result.second/115.0) * 13.0);
-		write (MidiByteArray (2, 0xd1, (i<<4) | segment));
+		if (segment != last_segment) {
+			write (MidiByteArray (2, 0xd1, (i<<4) | segment));
+			last_segment = segment;
+		}
 	}
 }
 

@@ -229,6 +229,7 @@ public:
 	PBD::ScopedConnection              master_connection;
 	bool                               _has_master_display;
 	bool                               _has_master_meter;
+	int                                 last_segment;
 	std::shared_ptr<ARDOUR::Stripable> _master_stripable;
 
 	std::string pending_display[2];

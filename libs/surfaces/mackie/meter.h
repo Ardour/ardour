@@ -33,8 +33,9 @@ public:
 	Meter (int id, std::string name, Group & group)
 		: Control  (id, name, group)
 		, _enabled (false)
-		, overload_on (false) {}
-
+		, overload_on (false)
+		, last_segment (-1)
+	{}
 
 	void send_update (Surface&, float dB);
 	bool enabled () const { return _enabled; }
@@ -49,6 +50,7 @@ public:
   private:
 	bool _enabled;
 	bool overload_on;
+	int  last_segment;
 };
 
 } // Mackie namespace
