@@ -43,6 +43,14 @@ using namespace ArdourWidgets;
 
 #define PX_SCALE(px) std::max ((float)px, rintf ((float)px* UIConfiguration::instance ().get_ui_scale ()))
 
+static void
+enable_widget_multitouch (Gtk::Widget* w)
+{
+	if (w && w->get_window ()) {
+		g_object_set_data (G_OBJECT (w->get_window ()->gobj ()), "gdk-multitouch-window", GUINT_TO_POINTER (1));
+	}
+}
+
 VirtualKeyboardWindow::VirtualKeyboardWindow ()
 	: ArdourWindow (_("Virtual MIDI Keyboard"))
 	, _send_panic (_("Panic"), ArdourButton::default_elements)
@@ -106,10 +114,12 @@ VirtualKeyboardWindow::VirtualKeyboardWindow ()
 	_pitchbend            = std::shared_ptr<VKBDControl> (new VKBDControl ("PB", 8192, 16383));
 	_pitch_slider         = manage (new VSliderController (&_pitch_adjustment, _pitchbend, 0, PX_SCALE (15)));
 	_pitch_slider_tooltip = new Gtkmm2ext::PersistentTooltip (_pitch_slider);
+	_pitch_slider->signal_realize ().connect (sigc::bind (sigc::ptr_fun (&enable_widget_multitouch), _pitch_slider));
 
 	_modwheel         = std::shared_ptr<VKBDControl> (new VKBDControl ("MW", 0, 127));
 	_modwheel_slider  = manage (new VSliderController (&_modwheel_adjustment, _modwheel, 0, PX_SCALE (15)));
 	_modwheel_tooltip = new Gtkmm2ext::PersistentTooltip (_modwheel_slider);
+	_modwheel_slider->signal_realize ().connect (sigc::bind (sigc::ptr_fun (&enable_widget_multitouch), _modwheel_slider));
 
 	/* tooltips */
 	set_tooltip (_midi_channel, _("Set the MIDI Channel of the produced MIDI events"));
@@ -145,6 +155,7 @@ VirtualKeyboardWindow::VirtualKeyboardWindow ()
 		_cc_knob[i]->set_controllable (_cc[i]);
 		_cc_knob[i]->set_size_request (PX_SCALE (21), PX_SCALE (21));
 		_cc_knob[i]->set_name ("monitor section knob");
+		_cc_knob[i]->signal_realize ().connect (sigc::bind (sigc::ptr_fun (&enable_widget_multitouch), _cc_knob[i]));
 
 		for (int c = 2; c < 120; ++c) {
 			if (c == 32) {
@@ -576,7 +587,7 @@ VirtualKeyboardWindow::note_off_event_handler (int note)
 	ev[0] = MIDI_CMD_NOTE_OFF | channel;
 	ev[1] = note;
 	ev[2] = 0;
-	_session->vkbd_output_port ()->write (ev, 3, 1);
+	_session->vkbd_output_port ()->write (ev, 3, 0);
 }
 
 void

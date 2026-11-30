@@ -213,7 +213,9 @@ APianoKeyboard::press_key (int key, int vel)
 	assert (key >= 0);
 	assert (key < NNOTES);
 
-	/* This is for keyboard autorepeat protection. */
+	++_notes[key].hold_count;
+
+	/* This is for keyboard autorepeat protection and multi-source holds. */
 	if (_notes[key].pressed) {
 		return;
 	}
@@ -228,6 +230,7 @@ APianoKeyboard::press_key (int key, int vel)
 		bool signal_off = _notes[_last_key].pressed || _notes[_last_key].sustained;
 		_notes[_last_key].pressed = false;
 		_notes[_last_key].sustained = false;
+		_notes[_last_key].hold_count = 0;
 		if (signal_off) {
 			NoteOff (_last_key); /* EMIT SIGNAL */
 		}
@@ -246,6 +249,13 @@ APianoKeyboard::release_key (int key)
 {
 	assert (key >= 0);
 	assert (key < NNOTES);
+
+	if (_notes[key].hold_count > 0) {
+		--_notes[key].hold_count;
+		if (_notes[key].hold_count > 0) {
+			return;
+		}
+	}
 
 	if (!_notes[key].pressed) {
 		return;
@@ -266,9 +276,27 @@ APianoKeyboard::release_key (int key)
 }
 
 void
+APianoKeyboard::release_active_touches ()
+{
+	while (!_touch_notes.empty ()) {
+		std::map<uint64_t, int>::iterator it = _touch_notes.begin ();
+		int note = it->second;
+		_touch_notes.erase (it);
+		if (note >= 0) {
+			release_key (note);
+		}
+	}
+}
+
+void
 APianoKeyboard::stop_unsustained_notes ()
 {
+	_touch_notes.clear ();
+	_note_stack.clear ();
+	_note_being_pressed_using_mouse = -1;
+
 	for (int i = 0; i < NNOTES; ++i) {
+		_notes[i].hold_count = 0;
 		if (_notes[i].pressed && !_notes[i].sustained) {
 			_notes[i].pressed = false;
 			NoteOff (i); /* EMIT SIGNAL */
@@ -457,8 +485,12 @@ APianoKeyboard::get_note_for_xy (int x, int y) const
 	int height = get_height ();
 	int note;
 
+	if (y < 0 || y > height) {
+		return -1;
+	}
+
 	if (y <= ((height * 2) / 3)) { /* might be a black key */
-		for (note = 0; note <= _max_note; ++note) {
+		for (note = _min_note; note <= _max_note; ++note) {
 			if (_notes[note].white) {
 				continue;
 			}
@@ -469,7 +501,7 @@ APianoKeyboard::get_note_for_xy (int x, int y) const
 		}
 	}
 
-	for (note = 0; note <= _max_note; ++note) {
+	for (note = _min_note; note <= _max_note; ++note) {
 		if (!_notes[note].white) {
 			continue;
 		}
@@ -522,14 +554,10 @@ APianoKeyboard::on_button_press_event (GdkEventButton* event)
 		_note_being_pressed_using_mouse = note;
 
 	} else if (event->type == GDK_BUTTON_RELEASE) {
-		if (note >= 0) {
-			release_key (note);
-		} else {
-			if (_note_being_pressed_using_mouse >= 0) {
-				release_key (_note_being_pressed_using_mouse);
-			}
+		if (_note_being_pressed_using_mouse >= 0) {
+			release_key (_note_being_pressed_using_mouse);
+			_note_being_pressed_using_mouse = -1;
 		}
-		_note_being_pressed_using_mouse = -1;
 	}
 
 	return true;
@@ -555,12 +583,91 @@ APianoKeyboard::on_motion_notify_event (GdkEventMotion* event)
 
 	note = get_note_for_xy (x, y);
 
-	if (note != _note_being_pressed_using_mouse && note >= 0) {
+	if (note != _note_being_pressed_using_mouse) {
 		if (_note_being_pressed_using_mouse >= 0) {
 			release_key (_note_being_pressed_using_mouse);
 		}
-		press_key (note, get_velocity_for_note_at_y (note, y));
+		if (note >= 0) {
+			press_key (note, get_velocity_for_note_at_y (note, y));
+		}
 		_note_being_pressed_using_mouse = note;
+	}
+
+	return true;
+}
+
+uint64_t
+APianoKeyboard::touch_point_id (guint deviceid, guint sequence)
+{
+	return (static_cast<uint64_t> (deviceid) << 32) | static_cast<uint32_t> (sequence);
+}
+
+bool
+APianoKeyboard::on_touch_begin_event (GdkEventTouch* event)
+{
+	uint64_t id = touch_point_id (event->deviceid, event->sequence);
+
+	std::map<uint64_t, int>::iterator it = _touch_notes.find (id);
+	if (it != _touch_notes.end ()) {
+		int prev = it->second;
+		it->second = -1;
+		if (prev >= 0) {
+			release_key (prev);
+		}
+	}
+
+	int x = static_cast<int> (event->x);
+	int y = static_cast<int> (event->y);
+	int note = get_note_for_xy (x, y);
+
+	_touch_notes[id] = note;
+	if (note >= 0) {
+		press_key (note, get_velocity_for_note_at_y (note, y));
+	}
+
+	return true;
+}
+
+bool
+APianoKeyboard::on_touch_update_event (GdkEventTouch* event)
+{
+	uint64_t id = touch_point_id (event->deviceid, event->sequence);
+
+	std::map<uint64_t, int>::iterator it = _touch_notes.find (id);
+	if (it == _touch_notes.end ()) {
+		return true;
+	}
+
+	int x = static_cast<int> (event->x);
+	int y = static_cast<int> (event->y);
+	int note = get_note_for_xy (x, y);
+
+	if (note != it->second) {
+		int prev = it->second;
+		it->second = note;
+		if (prev >= 0) {
+			release_key (prev);
+		}
+		if (note >= 0) {
+			press_key (note, get_velocity_for_note_at_y (note, y));
+		}
+	}
+
+	return true;
+}
+
+bool
+APianoKeyboard::on_touch_end_event (GdkEventTouch* event)
+{
+	uint64_t id = touch_point_id (event->deviceid, event->sequence);
+
+	std::map<uint64_t, int>::iterator it = _touch_notes.find (id);
+	if (it != _touch_notes.end ()) {
+		int note = it->second;
+		_touch_notes.erase (it);
+		if (note >= 0) {
+			release_key (note);
+		}
 	}
 
 	return true;
@@ -714,10 +821,30 @@ APianoKeyboard::on_size_allocate (Gtk::Allocation& allocation)
 	recompute_dimensions ();
 }
 
+void
+APianoKeyboard::on_realize ()
+{
+	DrawingArea::on_realize ();
+	if (get_window ()) {
+		g_object_set_data (G_OBJECT (get_window ()->gobj ()), "gdk-multitouch-window", GUINT_TO_POINTER (1));
+	}
+}
+
+void
+APianoKeyboard::on_unmap ()
+{
+	release_active_touches ();
+	if (_note_being_pressed_using_mouse >= 0) {
+		release_key (_note_being_pressed_using_mouse);
+		_note_being_pressed_using_mouse = -1;
+	}
+	DrawingArea::on_unmap ();
+}
+
 APianoKeyboard::APianoKeyboard ()
 {
 	using namespace Gdk;
-	add_events (KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK);
+	add_events (KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | TOUCH_BEGIN_MASK | TOUCH_UPDATE_MASK | TOUCH_END_MASK);
 
 	_sustain_new_notes              = false;
 	_highlight_grand_piano_range    = true;
@@ -820,8 +947,9 @@ void
 APianoKeyboard::set_note_off (int note)
 {
 	if (_notes[note].pressed || _notes[note].sustained) {
-		_notes[note].pressed   = false;
-		_notes[note].sustained = false;
+		_notes[note].pressed    = false;
+		_notes[note].sustained  = false;
+		_notes[note].hold_count = 0;
 		queue_note_draw (note);
 	}
 }

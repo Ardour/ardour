@@ -20,6 +20,7 @@
 #ifndef _PIANO_KEYBOARD_H_
 #define _PIANO_KEYBOARD_H_
 
+#include <cstdint>
 #include <map>
 #include <ytkmm/drawingarea.h>
 
@@ -59,11 +60,16 @@ public:
 	void set_velocities (int min_vel, int max_vel, int key_vel);
 
 protected:
+	void on_realize ();
+	void on_unmap ();
 	bool on_key_press_event (GdkEventKey*);
 	bool on_key_release_event (GdkEventKey*);
 	bool on_button_press_event (GdkEventButton*);
 	bool on_button_release_event (GdkEventButton*);
 	bool on_motion_notify_event (GdkEventMotion*);
+	bool on_touch_begin_event (GdkEventTouch*);
+	bool on_touch_update_event (GdkEventTouch*);
+	bool on_touch_end_event (GdkEventTouch*);
 	bool on_expose_event (GdkEventExpose*);
 
 	void on_size_request (Gtk::Requisition*);
@@ -80,8 +86,11 @@ private:
 
 	void press_key (int key, int vel);
 	void release_key (int key);
+	void release_active_touches ();
 	void stop_sustained_notes ();
 	void stop_unsustained_notes ();
+
+	static uint64_t touch_point_id (guint deviceid, guint sequence);
 
 	int get_note_for_xy (int x, int y) const;
 	int get_velocity_for_note_at_y (int note, int y) const;
@@ -96,17 +105,19 @@ private:
 		        : pressed (false)
 		        , sustained (false)
 		        , white (false)
+		        , hold_count (0)
 		        , x (0)
 		        , w (0)
 		        , h (0)
 		{}
 
-		bool pressed;   /* true if key is in pressed down state. */
-		bool sustained; /* true if note is sustained. */
-		bool white;     /* true if key is white; 0 otherwise. */
-		int  x;         /* Distance between the left edge of the key and the left edge of the widget, in pixels. */
-		int  w;         /* Width of the key, in pixels. */
-		int  h;         /* Height of the key, in pixels. */
+		bool pressed;    /* true if key is in pressed down state. */
+		bool sustained;  /* true if note is sustained. */
+		bool white;      /* true if key is white; 0 otherwise. */
+		int  hold_count; /* active input sources holding this key (touch/mouse/kbd). */
+		int  x;          /* Distance between the left edge of the key and the left edge of the widget, in pixels. */
+		int  w;          /* Width of the key, in pixels. */
+		int  h;          /* Height of the key, in pixels. */
 	};
 
 	bool _sustain_new_notes;
@@ -128,6 +139,7 @@ private:
 
 	PianoKeyBindings           _keyboard_layout;
 	std::map<std::string, int> _note_stack;
+	std::map<uint64_t, int>    _touch_notes;
 
 	/* these are only valid during expose/draw */
 	PangoFontDescription* _font_cue;
