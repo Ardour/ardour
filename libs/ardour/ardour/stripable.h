@@ -39,6 +39,7 @@ namespace ARDOUR {
 
 class AutomationControl;
 class ReadOnlyControl;
+class Folder;
 class GainControl;
 class PeakMeter;
 class SoloControl;
@@ -202,11 +203,16 @@ class LIBARDOUR_API Stripable : public SessionObject,
 	StripableColorDialog* active_color_picker() const { return _active_color_picker; }
 	void set_active_color_picker (StripableColorDialog* d) { _active_color_picker = d; }
 
+	uint32_t folder_level() const { return _folder_level; }
+	void set_folder_parent (std::shared_ptr<Folder>);
+
   protected:
 	PresentationInfo _presentation_info;
 
-	private:
+  private:
 	StripableColorDialog* _active_color_picker;
+	uint32_t _folder_level;
+	std::weak_ptr<Folder> _folder_parent;
 };
 
 }

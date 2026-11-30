@@ -59,6 +59,7 @@ class LIBARDOUR_API Folder : public Stripable, virtual public PBD::Stateful
 	PBD::ScopedConnectionList content_connections;
 
 	void content_going_away (std::weak_ptr<Stripable>);
+	void gather ();
 };
 
 }
