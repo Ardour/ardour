@@ -107,7 +107,7 @@ class LIBARDOUR_API Stripable : public SessionObject,
 
 	/* set just the order */
 
-	void  set_presentation_order (PresentationInfo::order_t);
+	void  set_presentation_order (PresentationInfo::order_t, bool force = false);
 
 	struct LIBARDOUR_API Sorter
 	{
