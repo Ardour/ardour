@@ -39,7 +39,12 @@ Session::add_folders (FolderList& new_folders)
 		_folders.insert (_folders.end(), new_folders.begin(), new_folders.end());
 	}
 
+#ifndef MIXBUS
+	uint32_t initial_order = 1;
+#else
 	uint32_t initial_order = 0;
+#endif
+
 	StripableList sl (get_stripables());
 
 	build_folders (initial_order, nullptr, sl);
