@@ -803,7 +803,7 @@ _gdk_window_impl_new (GdkWindow     *window,
 
 #ifdef HAVE_XINPUT2
   GdkDisplayX11 *display_x11 = GDK_DISPLAY_X11 (gdk_drawable_get_display (window));
-  if (display_x11->touch_devices)
+  if (display_x11->have_xi2_touch)
     {
       XIEventMask evmask;
       unsigned char mask[XIMaskLen(XI_LASTEVENT)] = { 0 };

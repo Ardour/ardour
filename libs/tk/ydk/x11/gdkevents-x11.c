@@ -217,6 +217,67 @@ _gdk_x11_events_uninit_screen (GdkScreen *screen)
     }
 }
 
+#ifdef HAVE_XINPUT2
+static void
+gdk_x11_refresh_touch_devices (GdkDisplayX11 *display_x11)
+{
+  int n_devices = 0;
+  XIDeviceInfo *info;
+
+  if (!display_x11->xi.XIQueryDevice || !display_x11->xi.XIFreeDeviceInfo)
+    return;
+
+  if (!display_x11->touch_devices)
+    {
+      display_x11->touch_devices = g_hash_table_new (g_direct_hash, g_direct_equal);
+    }
+  else
+    {
+      g_hash_table_remove_all (display_x11->touch_devices);
+    }
+
+  info = display_x11->xi.XIQueryDevice (display_x11->xdisplay, XIAllDevices, &n_devices);
+  if (!info)
+    return;
+
+  for (int i = 0; i < n_devices; ++i)
+    {
+      XIDeviceInfo *dev = &info[i];
+      gboolean direct_touch = FALSE;
+      int num_touches = 0;
+
+      if (!dev->enabled)
+	continue;
+      if (!(dev->use == XISlavePointer || dev->use == XIFloatingSlave))
+	continue;
+
+      for (int j = 0; j < dev->num_classes; ++j)
+	{
+	  XITouchClassInfo *classInfo = (XITouchClassInfo *) (dev->classes[j]);
+	  if (classInfo->type == XITouchClass && classInfo->mode == XIDirectTouch)
+	    {
+	      direct_touch = TRUE;
+	      num_touches = classInfo->num_touches;
+	      break;
+	    }
+	}
+
+      if (direct_touch)
+	{
+#ifdef G_ENABLE_DEBUG
+	  if (_gdk_debug_flags & GDK_DEBUG_TOUCH)
+	    g_message ("XI: touch-device id=%d name='%s' ntouch: %d\n", dev->deviceid, dev->name, num_touches);
+#else
+	  (void) num_touches;
+#endif
+	  g_hash_table_insert (display_x11->touch_devices, GUINT_TO_POINTER (dev->deviceid), GUINT_TO_POINTER (1));
+	}
+    }
+
+  display_x11->xi.XIFreeDeviceInfo (info);
+}
+#endif
+
 void 
 _gdk_events_init (GdkDisplay *display)
 {
@@ -247,66 +308,68 @@ _gdk_events_init (GdkDisplay *display)
 					 NULL);
 
 #ifdef HAVE_XINPUT2
-  void* lxi = dlopen ("libXi.so", RTLD_NOW | RTLD_GLOBAL);
+  display_x11->have_xi2_touch = FALSE;
+
+  void* lxi = dlopen ("libXi.so.6", RTLD_NOW | RTLD_GLOBAL);
+  if (!lxi)
+    {
+      lxi = dlopen ("libXi.so", RTLD_NOW | RTLD_GLOBAL);
+    }
   if (lxi)
     {
+      display_x11->xi.XIQueryVersion   = dlsym (lxi, "XIQueryVersion");
       display_x11->xi.XISelectEvents   = dlsym (lxi, "XISelectEvents");
       display_x11->xi.XIQueryDevice    = dlsym (lxi, "XIQueryDevice");
       display_x11->xi.XIFreeDeviceInfo = dlsym (lxi, "XIFreeDeviceInfo");
-      if (display_x11->xi.XISelectEvents && display_x11->xi.XIQueryDevice && display_x11->xi.XIFreeDeviceInfo)
+      if (display_x11->xi.XIQueryVersion && display_x11->xi.XISelectEvents && display_x11->xi.XIQueryDevice && display_x11->xi.XIFreeDeviceInfo)
 	{
 	  display_x11->xi.libxi = lxi;
 	}
       else
 	{
 	  dlclose (lxi);
+	  display_x11->xi.XIQueryVersion   = NULL;
+	  display_x11->xi.XISelectEvents   = NULL;
+	  display_x11->xi.XIQueryDevice    = NULL;
+	  display_x11->xi.XIFreeDeviceInfo = NULL;
 	}
     }
+#ifdef RTLD_DEFAULT
+  else
+    {
+      display_x11->xi.XIQueryVersion   = dlsym (RTLD_DEFAULT, "XIQueryVersion");
+      display_x11->xi.XISelectEvents   = dlsym (RTLD_DEFAULT, "XISelectEvents");
+      display_x11->xi.XIQueryDevice    = dlsym (RTLD_DEFAULT, "XIQueryDevice");
+      display_x11->xi.XIFreeDeviceInfo = dlsym (RTLD_DEFAULT, "XIFreeDeviceInfo");
+    }
+#endif
 
   int firstevent, firsterror;
-  if (display_x11->xi.libxi && XQueryExtension (display_x11->xdisplay, "XInputExtension", &display_x11->xid_opcode, &firstevent, &firsterror))
+  if (display_x11->xi.XIQueryVersion && display_x11->xi.XISelectEvents &&
+      display_x11->xi.XIQueryDevice && display_x11->xi.XIFreeDeviceInfo &&
+      XQueryExtension (display_x11->xdisplay, "XInputExtension", &display_x11->xid_opcode, &firstevent, &firsterror))
   {
-#ifdef G_ENABLE_DEBUG
-    if (_gdk_debug_flags & GDK_DEBUG_TOUCH)
-      g_message ("CHECK FOR TOUCHSCREENs\n");
-#endif
+    int xi_major = 2;
+    int xi_minor = 2;
 
-    int n_devices;
-    XIDeviceInfo* info;
-
-    info = display_x11->xi.XIQueryDevice (display_x11->xdisplay, XIAllDevices, &n_devices);
-
-    for (int i = 0; i < n_devices; ++i) {
-      XIDeviceInfo* dev = &info[i];
-      if (!dev->enabled) {
-	continue;
-      }
-      if (!(dev->use == XISlavePointer || dev->use == XIFloatingSlave)) {
-	continue;
-      }
-
-      gboolean direct_touch = FALSE;
-      XITouchClassInfo* classInfo;
-
-      for (int j = 0; j < dev->num_classes; ++j) {
-	classInfo = (XITouchClassInfo*)(dev->classes[j]);
-
-	if (classInfo->type == XITouchClass && ((XITouchClassInfo *)dev->classes[j])->mode == XIDirectTouch) {
-	  direct_touch = TRUE;
-	}
-      }
-      if (direct_touch) {
+    if (display_x11->xi.XIQueryVersion (display_x11->xdisplay, &xi_major, &xi_minor) == Success &&
+        (xi_major > 2 || (xi_major == 2 && xi_minor >= 2)))
+      {
 #ifdef G_ENABLE_DEBUG
 	if (_gdk_debug_flags & GDK_DEBUG_TOUCH)
-	  g_message ("XI: touch-device id=%d name='%s' ntouch: %d\n", dev->deviceid, dev->name, classInfo->num_touches);
+	  g_message ("XI2 %d.%d initialized, checking for touchscreens\n", xi_major, xi_minor);
 #endif
-	if (!display_x11->touch_devices) {
-	  display_x11->touch_devices = g_hash_table_new (g_direct_hash, NULL);
-	}
-	g_hash_table_insert (display_x11->touch_devices, GUINT_TO_POINTER (dev->deviceid), GUINT_TO_POINTER(1));
+	display_x11->have_xi2_touch = TRUE;
+	gdk_x11_refresh_touch_devices (display_x11);
+
+	XIEventMask hier_mask;
+	unsigned char mask[XIMaskLen(XI_LASTEVENT)] = { 0 };
+	hier_mask.deviceid = XIAllDevices;
+	hier_mask.mask_len = sizeof (mask);
+	hier_mask.mask = mask;
+	XISetMask (hier_mask.mask, XI_HierarchyChanged);
+	display_x11->xi.XISelectEvents (display_x11->xdisplay, DefaultRootWindow (display_x11->xdisplay), &hier_mask, 1);
       }
-    }
-    display_x11->xi.XIFreeDeviceInfo (info);
   }
 #endif
 }
@@ -1026,6 +1089,7 @@ gdk_event_translate (GdkDisplay *display,
   GdkToplevelX11 *toplevel = NULL;
   GdkDisplayX11 *display_x11 = GDK_DISPLAY_X11 (display);
   Window xwindow, filter_xwindow;
+  gboolean have_cookie = FALSE;
   
   return_val = FALSE;
 
@@ -2196,8 +2260,8 @@ gdk_event_translate (GdkDisplay *display,
       break;
 
     default:
-      if (xevent->xcookie.type == GenericEvent) {
-	XGetEventData (display_x11->xdisplay, &xevent->xcookie);
+      if (xevent->type == GenericEvent) {
+	have_cookie = XGetEventData (display_x11->xdisplay, &xevent->xcookie);
       }
 #ifdef HAVE_XKB
       if (xevent->type == display_x11->xkb_event_type)
@@ -2251,46 +2315,84 @@ gdk_event_translate (GdkDisplay *display,
       else
 #endif
 #ifdef HAVE_XINPUT2
-      if (xevent->xcookie.type == GenericEvent && xevent->xcookie.extension == display_x11->xid_opcode
-          && display_x11->touch_devices && g_hash_table_lookup (display_x11->touch_devices, GUINT_TO_POINTER (((XIDeviceEvent *)xevent->xcookie.data)->deviceid)))
+      if (have_cookie && xevent->xcookie.extension == display_x11->xid_opcode && xevent->xcookie.data != NULL)
 	{
-	  XIDeviceEvent *xev = (XIDeviceEvent *) xevent->xcookie.data;
+	  if (xevent->xcookie.evtype == XI_HierarchyChanged)
+	    {
+	      gdk_x11_refresh_touch_devices (display_x11);
+	      return_val = FALSE;
+	    }
+	  else if (xevent->xcookie.evtype == XI_TouchBegin ||
+		   xevent->xcookie.evtype == XI_TouchUpdate ||
+		   xevent->xcookie.evtype == XI_TouchEnd)
+	    {
+	      XIDeviceEvent *xev = (XIDeviceEvent *) xevent->xcookie.data;
+
+	      if (xevent->xcookie.evtype == XI_TouchBegin &&
+		  xev->deviceid == xev->sourceid &&
+		  display_x11->touch_devices &&
+		  !g_hash_table_lookup (display_x11->touch_devices, GUINT_TO_POINTER (xev->deviceid)))
+		{
+		  gdk_x11_refresh_touch_devices (display_x11);
+		}
+
+	      if (!display_x11->touch_devices ||
+		  !g_hash_table_lookup (display_x11->touch_devices, GUINT_TO_POINTER (xev->deviceid)))
+		{
+		  return_val = FALSE;
+		}
+	      else
+		{
 #ifdef G_ENABLE_DEBUG
-	  if (_gdk_debug_flags & GDK_DEBUG_TOUCH)
-	    g_message ("TOUCH dev=%d src=%d | type: %d dt: %u flags: %x\n", xev->deviceid, xev->sourceid, xevent->xcookie.evtype, xev->detail, xev->flags);
+		  if (_gdk_debug_flags & GDK_DEBUG_TOUCH)
+		    g_message ("TOUCH dev=%d src=%d | type: %d dt: %u flags: %x\n", xev->deviceid, xev->sourceid, xevent->xcookie.evtype, xev->detail, xev->flags);
 #endif
-	  window = gdk_window_lookup_for_display (display, xev->event);
-	  g_object_ref (window);
+		  window = gdk_window_lookup_for_display (display, xev->event);
+		  if (!window || !GDK_IS_WINDOW (window) || GDK_WINDOW_DESTROYED (window))
+		    {
+		      window = NULL;
+		      return_val = FALSE;
+		    }
+		  else
+		    {
+		      g_object_ref (window);
 
-	  event->touch.window   = window;
-	  event->touch.time     = xev->time;
-	  event->touch.x        = xev->event_x;
-	  event->touch.y        = xev->event_y;
-	  event->touch.x_root   = xev->root_x;
-	  event->touch.y_root   = xev->root_y;
-	  event->touch.state    = 0 ; (GdkModifierType) xevent->xbutton.state;
-	  event->touch.sequence = xev->detail;
-	  event->touch.flags    = xev->flags;
-	  event->touch.deviceid = xev->deviceid;
+		      event->touch.window   = window;
+		      event->touch.time     = xev->time;
+		      event->touch.x        = xev->event_x;
+		      event->touch.y        = xev->event_y;
+		      event->touch.x_root   = xev->root_x;
+		      event->touch.y_root   = xev->root_y;
+		      event->touch.state    = (GdkModifierType) xev->mods.effective;
+		      event->touch.sequence = xev->detail;
+		      event->touch.flags    = xev->flags;
+		      event->touch.deviceid = xev->deviceid;
 
-	  switch (xevent->xcookie.evtype) {
-	    case XI_TouchBegin:
-	      event->touch.type = GDK_TOUCH_BEGIN;
-	      break;
-	    case XI_TouchUpdate:
-	      event->touch.type = GDK_TOUCH_UPDATE;
-	      break;
-	    case XI_TouchEnd:
-	      event->touch.type = GDK_TOUCH_END;
-	      break;
-	    default:
-	      return FALSE;
-	      break;
-	  }
+		      switch (xevent->xcookie.evtype) {
+			case XI_TouchBegin:
+			  event->touch.type = GDK_TOUCH_BEGIN;
+			  break;
+			case XI_TouchUpdate:
+			  event->touch.type = GDK_TOUCH_UPDATE;
+			  break;
+			case XI_TouchEnd:
+			  event->touch.type = GDK_TOUCH_END;
+			  break;
+			default:
+			  return_val = FALSE;
+			  break;
+		      }
 
-	  if (!set_screen_from_root (display, event, xev->root)) {
-	    return_val = FALSE;
-	  }
+		      if (return_val && !set_screen_from_root (display, event, xev->root)) {
+			return_val = FALSE;
+		      }
+		    }
+		}
+	    }
+	  else
+	    {
+	      return_val = FALSE;
+	    }
 	}
       else
 #endif
@@ -2338,6 +2440,9 @@ gdk_event_translate (GdkDisplay *display,
     }
 
  done:
+  if (have_cookie)
+    XFreeEventData (display_x11->xdisplay, &xevent->xcookie);
+
   if (return_val)
     {
       if (event->any.window)

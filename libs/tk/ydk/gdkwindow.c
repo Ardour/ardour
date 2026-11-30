@@ -9942,6 +9942,47 @@ is_touch_type (GdkEventType type)
 	 type == GDK_TOUCH_END;
 }
 
+static gpointer
+touch_grab_key (const GdkEventTouch *tev)
+{
+  return GUINT_TO_POINTER ((tev->deviceid << 20) ^ tev->sequence);
+}
+
+static GdkWindow *
+find_touch_target_window (GdkWindow    *toplevel_window,
+                          gdouble       toplevel_x,
+                          gdouble       toplevel_y,
+                          GdkEventType  type)
+{
+  GdkWindow *desc = _gdk_window_find_descendant_at (toplevel_window,
+                                                    toplevel_x, toplevel_y,
+                                                    NULL, NULL);
+  GdkWindowObject *w = (GdkWindowObject *) desc;
+  guint mask = type_masks[type];
+
+  while (w != NULL)
+    {
+      if (w->event_mask & mask)
+        return (GdkWindow *) w;
+      w = get_event_parent (w);
+    }
+  return NULL;
+}
+
+static gboolean
+window_wants_native_multitouch (GdkWindow *win)
+{
+  GdkWindowObject *w = (GdkWindowObject *) win;
+
+  while (w != NULL)
+    {
+      if (g_object_get_data (G_OBJECT (w), "gdk-multitouch-window") != NULL)
+        return TRUE;
+      w = get_event_parent (w);
+    }
+  return FALSE;
+}
+
 static gboolean
 is_button_press (GdkEvent* event)
 {
@@ -10831,6 +10872,89 @@ proxy_button_event (GdkEvent *source_event,
 						       toplevel_x, toplevel_y,
 						       &toplevel_x, &toplevel_y);
 
+  if (is_touch_type (type) && !source_event->any.send_event)
+    {
+      gpointer key = touch_grab_key (&source_event->touch);
+
+      if (type == GDK_TOUCH_BEGIN)
+        {
+          GdkWindow *touch_win = find_touch_target_window (toplevel_window,
+                                                           toplevel_x, toplevel_y,
+                                                           GDK_TOUCH_BEGIN);
+          gboolean want_native = FALSE;
+
+          if (touch_win != NULL)
+            {
+#ifdef FIRST_TOUCH_EMULATE_BUTTON_EVENT
+              want_native = window_wants_native_multitouch (touch_win) || !(source_event->touch.flags & 0x20000);
+#else
+              want_native = TRUE;
+#endif
+            }
+
+          if (want_native)
+            {
+              if (!display->touch_grabs)
+                display->touch_grabs = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
+
+              g_hash_table_replace (display->touch_grabs, key, g_object_ref (touch_win));
+
+              if (display->ignore_core_events)
+                return TRUE;
+
+              event = _gdk_make_event (touch_win, GDK_TOUCH_BEGIN, source_event, FALSE);
+              convert_toplevel_coords_to_window (touch_win,
+                                                 toplevel_x, toplevel_y,
+                                                 &event->touch.x, &event->touch.y);
+              event->touch.sequence = source_event->touch.sequence;
+              event->touch.deviceid = source_event->touch.deviceid;
+              event->touch.flags    = source_event->touch.flags;
+              event->touch.x_root   = source_event->touch.x_root;
+              event->touch.y_root   = source_event->touch.y_root;
+              event->touch.state    = state;
+              return TRUE;
+            }
+        }
+      else if (display->touch_grabs)
+        {
+          GdkWindow *touch_win = (GdkWindow *) g_hash_table_lookup (display->touch_grabs, key);
+          if (touch_win != NULL)
+            {
+              g_object_ref (touch_win);
+              if (type == GDK_TOUCH_END)
+                {
+                  g_hash_table_remove (display->touch_grabs, key);
+                  source_event->touch.flags &= ~0x20000;
+                }
+
+              if (!GDK_WINDOW_DESTROYED (touch_win) && !display->ignore_core_events &&
+                  (((GdkWindowObject *) touch_win)->event_mask & type_masks[type]))
+                {
+                  event = _gdk_make_event (touch_win, type, source_event, FALSE);
+                  convert_toplevel_coords_to_window (touch_win,
+                                                     toplevel_x, toplevel_y,
+                                                     &event->touch.x, &event->touch.y);
+                  event->touch.sequence = source_event->touch.sequence;
+                  event->touch.deviceid = source_event->touch.deviceid;
+                  event->touch.flags    = source_event->touch.flags;
+                  event->touch.x_root   = source_event->touch.x_root;
+                  event->touch.y_root   = source_event->touch.y_root;
+                  event->touch.state    = state;
+                }
+
+              g_object_unref (touch_win);
+              return TRUE;
+            }
+        }
+
+#ifdef FIRST_TOUCH_EMULATE_BUTTON_EVENT
+      if (!(source_event->touch.flags & 0x20000))
+        return TRUE;
+#else
+      return TRUE;
+#endif
+    }
+
   if (is_button_press (source_event) &&
       !source_event->any.send_event &&
       _gdk_display_has_pointer_grab (display, serial) == NULL)
@@ -10877,9 +11001,27 @@ proxy_button_event (GdkEvent *source_event,
     {
     if (type == GDK_TOUCH_UPDATE)
       {
-	/* first touch moves the mouse already (at least on Linux/X11).
-	 * So there is no need to emulate GDK_MOTION_NOTIFY events.
-	 */
+	event_win = get_event_window (display,
+				      pointer_window,
+				      GDK_MOTION_NOTIFY,
+				      state | GDK_BUTTON1_MASK,
+				      NULL,
+				      serial);
+	if (event_win != NULL && !display->ignore_core_events)
+	  {
+	    event = _gdk_make_event (event_win, GDK_MOTION_NOTIFY, source_event, FALSE);
+	    event->motion.type = GDK_MOTION_NOTIFY;
+	    event->motion.time = source_event->touch.time;
+	    convert_toplevel_coords_to_window (event_win,
+					       toplevel_x, toplevel_y,
+					       &event->motion.x, &event->motion.y);
+	    event->motion.x_root = source_event->touch.x_root;
+	    event->motion.y_root = source_event->touch.y_root;
+	    event->motion.axes = NULL;
+	    event->motion.state = state | GDK_BUTTON1_MASK;
+	    event->motion.is_hint = FALSE;
+	    event->motion.device = display->core_pointer;
+	  }
 	return TRUE;
       }
 
@@ -10911,24 +11053,32 @@ proxy_button_event (GdkEvent *source_event,
     {
       GdkEventTouch* tev = (GdkEventTouch*) source_event;
       if (!display->touch_grabs) {
-	display->touch_grabs = g_hash_table_new (g_direct_hash, NULL);
+	display->touch_grabs = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
       }
       event_win = _gdk_window_find_descendant_at (toplevel_window, toplevel_x, toplevel_y, NULL, NULL);
-      g_hash_table_insert (display->touch_grabs, GUINT_TO_POINTER (tev->sequence), event_win);
+      if (event_win) {
+	g_hash_table_replace (display->touch_grabs, touch_grab_key (tev), g_object_ref (event_win));
+      }
     }
   else if (type == GDK_TOUCH_END && display->touch_grabs)
     {
       GdkEventTouch* tev = (GdkEventTouch*) source_event;
-      void* w = g_hash_table_lookup (display->touch_grabs, GUINT_TO_POINTER (tev->sequence));
+      gpointer key = touch_grab_key (tev);
+      void* w = g_hash_table_lookup (display->touch_grabs, key);
       if (w) {
 	event_win = GDK_WINDOW (w);
+	g_object_ref (event_win);
       }
-      g_hash_table_remove (display->touch_grabs, GUINT_TO_POINTER (tev->sequence));
+      g_hash_table_remove (display->touch_grabs, key);
+      if (w) {
+	/* Note: _gdk_make_event refs event_win below if non-null; drop our extra ref after */
+	g_object_unref (event_win);
+      }
     }
   else if (type == GDK_TOUCH_UPDATE && display->touch_grabs)
     {
       GdkEventTouch* tev = (GdkEventTouch*) source_event;
-      void* w = g_hash_table_lookup (display->touch_grabs, GUINT_TO_POINTER (tev->sequence));
+      void* w = g_hash_table_lookup (display->touch_grabs, touch_grab_key (tev));
       if (w) {
 	event_win = GDK_WINDOW (w);
       }
@@ -11162,7 +11312,8 @@ _gdk_windowing_got_event (GdkDisplay *display,
 	    _gdk_display_has_pointer_grab (display, serial);
 	  if (button_release_grab &&
 	      button_release_grab->implicit &&
-	      (event->button.state & GDK_ANY_BUTTON_MASK & ~(GDK_BUTTON1_MASK << (event->button.button - 1))) == 0)
+	      (event->any.type == GDK_TOUCH_END ||
+	       (event->button.state & GDK_ANY_BUTTON_MASK & ~(GDK_BUTTON1_MASK << (event->button.button - 1))) == 0))
 	    {
 	      button_release_grab->serial_end = serial;
 	      button_release_grab->implicit_ungrab = FALSE;
@@ -11289,7 +11440,8 @@ _gdk_windowing_got_event (GdkDisplay *display,
 	_gdk_display_has_pointer_grab (display, serial);
       if (button_release_grab &&
 	  button_release_grab->implicit &&
-	  (event->button.state & GDK_ANY_BUTTON_MASK & ~(GDK_BUTTON1_MASK << (event->button.button - 1))) == 0)
+	  (event->any.type == GDK_TOUCH_END ||
+	   (event->button.state & GDK_ANY_BUTTON_MASK & ~(GDK_BUTTON1_MASK << (event->button.button - 1))) == 0))
 	{
 	  button_release_grab->serial_end = serial;
 	  button_release_grab->implicit_ungrab = FALSE;

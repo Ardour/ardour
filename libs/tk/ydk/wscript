@@ -199,7 +199,7 @@ def build(bld):
         obj.lib              = ['imm32', 'ole32', 'gdi32', 'comdlg32', 'winspool', 'comctl32', 'uuid']
     else:
         obj.source    = libydk_sources + libydk_x11_sources
-        obj.uselib   += ' GIO-UNIX X11 XEXT XINERAMA RANDR DL'
+        obj.uselib   += ' GIO-UNIX X11 XEXT XINERAMA RANDR XINPUT2 DL'
         obj.includes        += ['x11', 'x11/ydk', 'ydk/x11']
         obj.export_includes += ['x11']
 

@@ -58,6 +58,7 @@ typedef enum
 
 struct _GdkXInput2Fn
 {
+	Status        (*XIQueryVersion)(Display*, int*, int*);
 	int           (*XISelectEvents)(Display*, Window, XIEventMask*, int);
 	XIDeviceInfo* (*XIQueryDevice)(Display*, int, int*);
 	void          (*XIFreeDeviceInfo)(XIDeviceInfo*);
@@ -172,6 +173,7 @@ struct _GdkDisplayX11
 
 #ifdef HAVE_XINPUT2
 	int xid_opcode;
+	gboolean have_xi2_touch;
 	GHashTable* touch_devices;
 	GdkXInput2Fn xi;
 #endif
