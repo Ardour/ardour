@@ -66,8 +66,12 @@ Stripable::set_folder_parent (std::shared_ptr<Folder> f)
 }
 
 void
-Stripable::set_presentation_order (PresentationInfo::order_t order)
+Stripable::set_presentation_order (PresentationInfo::order_t order, bool force)
 {
+	if (!force && (folder_level() > 0)) {
+		return;
+	}
+
 	_presentation_info.set_order (order);
 }
 
