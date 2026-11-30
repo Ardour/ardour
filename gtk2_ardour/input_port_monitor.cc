@@ -354,12 +354,12 @@ InputPortMonitor::InputScope::update (CircularSampleBuffer& csb)
 		if (_logscale) {
 			if (maxf > 0) {
 				maxf =  alt_log_meter (fast_coefficient_to_dB (maxf));
-			} else {
+			} else if (maxf < 0) {
 				maxf = -alt_log_meter (fast_coefficient_to_dB (-maxf));
 			}
-			if (minf > 0) {
+			if (minf >= 0) {
 				minf =  alt_log_meter (fast_coefficient_to_dB (minf));
-			} else {
+			} else if (minf < 0) {
 				minf = -alt_log_meter (fast_coefficient_to_dB (-minf));
 			}
 		}
