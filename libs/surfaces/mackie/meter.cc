@@ -90,7 +90,10 @@ Meter::send_update (Surface& surface, float dB)
 
 	int segment = lrintf ((result.second/115.0) * 13.0);
 
-	surface.write (MidiByteArray (2, 0xd0, (id()<<4) | segment));
+	if (segment != last_segment) {
+		surface.write (MidiByteArray (2, 0xd0, (id()<<4) | segment));
+		last_segment = segment;
+	}
 }
 
 MidiByteArray
