@@ -38,7 +38,10 @@ GroupFolder::GroupFolder (std::shared_ptr<RouteGroup> grp, Session & s, std::str
 		}
 	}
 
-	gather ();
+	std::shared_ptr<Route> sgb (_group->subgroup_bus().lock());
+	if (sgb) {
+		_contents.push_back (sgb);
+	}
 }
 
 std::shared_ptr<Stripable>
