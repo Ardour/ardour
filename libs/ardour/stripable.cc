@@ -25,6 +25,7 @@
 
 
 #include "ardour/debug.h"
+#include "ardour/folder.h"
 #include "ardour/rc_configuration.h"
 #include "ardour/session.h"
 #include "ardour/selection.h"
@@ -41,6 +42,7 @@ Stripable::Stripable (Session& s, string const & name, PresentationInfo const & 
 	               Temporal::TimeDomainProvider ((pi.flags() & PresentationInfo::MidiIndicatingFlags) ? Temporal::BeatTime : Temporal::AudioTime))
 	, _presentation_info (pi)
 	, _active_color_picker (0)
+	, _folder_level (0)
 {
 }
 
@@ -48,6 +50,18 @@ Stripable::~Stripable ()
 {
 	if (!_session.deletion_in_progress ()) {
 		_session.selection().remove_stripable_by_id (id());
+	}
+}
+
+void
+Stripable::set_folder_parent (std::shared_ptr<Folder> f)
+{
+	if (f) {
+		_folder_level = f->folder_level() + 1;
+		_folder_parent = f;
+	} else {
+		_folder_level = 0;
+		_folder_parent.reset ();
 	}
 }
 

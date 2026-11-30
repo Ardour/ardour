@@ -120,3 +120,27 @@ Folder::clear ()
 	_contents.clear ();
 	content_connections.drop_connections ();
 }
+
+void
+Folder::gather ()
+{
+	uint32_t lowest_order = std::numeric_limits<uint32_t>::max();
+
+	{
+		PBD::RWLock::WriterLock lm (contents_lock);
+
+		assert (!_contents.empty());
+
+		std::shared_ptr<Stripable> sthis (shared_from_this());
+		std::shared_ptr<Folder> fthis (std::dynamic_pointer_cast<Folder> (sthis));
+
+		for (auto const & s : _contents) {
+			s->set_folder_parent (fthis);
+			if (s->presentation_info().order() < lowest_order) {
+				lowest_order = s->presentation_info().order();
+			}
+		}
+	}
+
+	set_presentation_order (lowest_order);
+}

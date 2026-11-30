@@ -36,6 +36,8 @@ BusFolder::BusFolder (std::shared_ptr<Route> bus, Session & s, std::string const
 			_contents.push_back (s);
 		}
 	}
+
+	gather ();
 }
 
 int
