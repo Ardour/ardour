@@ -755,9 +755,11 @@ LaunchKey4::handle_midi_controller_message (MIDI::Parser& parser, MIDI::EventTwo
 		if (ev->value) button_down ();
 		return;
 	case 0x67:
+	case 0x6d: /* when shift is pressed */
 		if (ev->value) button_left ();
 		return;
 	case 0x66:
+	case 0x6c: /* when shift is pressed */
 		if (ev->value) button_right ();
 		return;
 	}
@@ -2416,37 +2418,46 @@ LaunchKey4::stripables_added ()
 void
 LaunchKey4::button_right ()
 {
-	if (pad_function == Triggers) {
-		switch_bank (bank_start + 1);
-		scroll_x_offset = bank_start;
-	} else {
-		switch_bank (bank_start + 8);
-	}
-	std::cerr << "rright to " << bank_start << std::endl;
+	if (shift_pressed) {
+		if (pad_function == Triggers) {
+			switch_bank (bank_start + 1);
+			scroll_x_offset = bank_start;
+		} else {
+			switch_bank (bank_start + 8);
+		}
 
-	if (stripable[0]) {
-		set_display_target (GlobalTemporaryDisplay, 0, stripable[0]->name(), true);
+		std::cerr << "rright to " << bank_start << std::endl;
+
+		if (stripable[0]) {
+			set_display_target (GlobalTemporaryDisplay, 0, stripable[0]->name(), true);
+		}
+	} else {
+		session->selection().select_next_stripable(true, true);
 	}
 }
 
 void
 LaunchKey4::button_left ()
 {
-	if (pad_function == Triggers) {
-		if (bank_start > 0) {
-			switch_bank (bank_start - 1);
-			scroll_x_offset = bank_start;
+	if (shift_pressed) {
+		if (pad_function == Triggers) {
+			if (bank_start > 0) {
+				switch_bank (bank_start - 1);
+				scroll_x_offset = bank_start;
+			}
+		} else {
+			if (bank_start > 7) {
+				switch_bank (bank_start - 8);
+			}
+		}
+
+		std::cerr << "left to " << bank_start << std::endl;
+
+		if (stripable[0]) {
+			set_display_target (GlobalTemporaryDisplay, 0, stripable[0]->name(), true);
 		}
 	} else {
-		if (bank_start > 7) {
-			switch_bank (bank_start - 8);
-		}
-	}
-
-	std::cerr << "left to " << bank_start << std::endl;
-
-	if (stripable[0]) {
-		set_display_target (GlobalTemporaryDisplay, 0, stripable[0]->name(), true);
+		session->selection().select_prev_stripable(true, true);
 	}
 }
 
