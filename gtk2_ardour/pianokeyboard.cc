@@ -458,7 +458,7 @@ APianoKeyboard::get_note_for_xy (int x, int y) const
 	int note;
 
 	if (y <= ((height * 2) / 3)) { /* might be a black key */
-		for (note = 0; note <= _max_note; ++note) {
+		for (note = _min_note; note <= _max_note; ++note) {
 			if (_notes[note].white) {
 				continue;
 			}
@@ -469,7 +469,7 @@ APianoKeyboard::get_note_for_xy (int x, int y) const
 		}
 	}
 
-	for (note = 0; note <= _max_note; ++note) {
+	for (note = _min_note; note <= _max_note; ++note) {
 		if (!_notes[note].white) {
 			continue;
 		}
@@ -522,12 +522,8 @@ APianoKeyboard::on_button_press_event (GdkEventButton* event)
 		_note_being_pressed_using_mouse = note;
 
 	} else if (event->type == GDK_BUTTON_RELEASE) {
-		if (note >= 0) {
-			release_key (note);
-		} else {
-			if (_note_being_pressed_using_mouse >= 0) {
-				release_key (_note_being_pressed_using_mouse);
-			}
+		if (_note_being_pressed_using_mouse >= 0) {
+			release_key (_note_being_pressed_using_mouse);
 		}
 		_note_being_pressed_using_mouse = -1;
 	}
@@ -555,11 +551,13 @@ APianoKeyboard::on_motion_notify_event (GdkEventMotion* event)
 
 	note = get_note_for_xy (x, y);
 
-	if (note != _note_being_pressed_using_mouse && note >= 0) {
+	if (note != _note_being_pressed_using_mouse) {
 		if (_note_being_pressed_using_mouse >= 0) {
 			release_key (_note_being_pressed_using_mouse);
 		}
-		press_key (note, get_velocity_for_note_at_y (note, y));
+		if (note >= 0) {
+			press_key (note, get_velocity_for_note_at_y (note, y));
+		}
 		_note_being_pressed_using_mouse = note;
 	}
 
