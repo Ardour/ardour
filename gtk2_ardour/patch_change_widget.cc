@@ -636,7 +636,12 @@ void
 PatchChangeWidget::bankpatch_changed (uint8_t chn)
 {
 	if (chn == _channel) {
+		bool auditioning = _note_queue_connection.connected ();
+		/* refill backs cancels audition */
 		refill_banks ();
+		if (is_mapped () && auditioning) {
+			audition ();
+		}
 	}
 }
 
