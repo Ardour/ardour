@@ -63,6 +63,8 @@ Stripable::set_folder_parent (std::shared_ptr<Folder> f)
 		_folder_level = 0;
 		_folder_parent.reset ();
 	}
+
+	FolderChanged(); /* EMIT SIGNAL */
 }
 
 void
