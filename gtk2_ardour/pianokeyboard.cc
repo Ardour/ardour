@@ -893,7 +893,7 @@ APianoKeyboard::reset ()
 void
 APianoKeyboard::set_note_on (int note)
 {
-	if (++_notes[note].pressed > 1) {
+	if (++_notes[note].pressed == 1) {
 		queue_note_draw (note);
 	}
 }
@@ -902,6 +902,7 @@ void
 APianoKeyboard::set_note_off (int note)
 {
 	if (_notes[note].pressed > 0 || _notes[note].sustained) {
+		/* caller sends note-off event */
 		_notes[note].pressed   = 0;
 		_notes[note].sustained = false;
 		queue_note_draw (note);
