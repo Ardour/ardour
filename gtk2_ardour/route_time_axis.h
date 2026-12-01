@@ -293,6 +293,8 @@ protected:
 
 	std::list<std::shared_ptr<AutomationTimeAxisView> > pan_tracks;
 	Gtk::CheckMenuItem* pan_automation_item;
+	Gtk::HBox folder_indent;
+	void setup_folder_indent ();
 
 private:
 

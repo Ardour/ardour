@@ -230,6 +230,9 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	_route->input()->changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::io_changed, this, _1), gui_context());
 	_route->output()->changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::io_changed, this, _1), gui_context());
 	_route->track_number_changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::label_view, this), gui_context());
+	_route->FolderChanged.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::setup_folder_indent, this), gui_context());
+
+	setup_folder_indent ();
 
 	if (ARDOUR::Profile->get_mixbus()) {
 		controls_table.attach (*mute_button, 1, 2, 0, 1, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
@@ -2695,4 +2698,29 @@ bool
 RouteTimeAxisView::set_marked_for_display (bool yn)
 {
 	return RouteUI::mark_hidden (!yn);
+}
+
+void
+RouteTimeAxisView::setup_folder_indent ()
+{
+	Gtkmm2ext::container_clear (folder_indent, true);
+
+	if (!_route) {
+		return;
+	}
+
+	for (uint32_t n = 0; n < _route->folder_level(); ++n) {
+		Gtk::DrawingArea *fblank = manage (new Gtk::DrawingArea());
+		fblank->set_size_request (10, -1);
+		fblank->show ();
+		folder_indent.pack_start (*fblank, false, false);
+	}
+
+	if (_route->folder_level()) {
+		time_axis_hbox.pack_start (folder_indent, false, false);
+		time_axis_hbox.reorder_child (folder_indent, 0);
+		folder_indent.show ();
+	} else if (folder_indent.get_parent()) {
+		folder_indent.get_parent()->remove (folder_indent);
+	}
 }
