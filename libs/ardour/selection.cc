@@ -71,7 +71,8 @@ CoreSelection::do_select (std::shared_ptr<Stripable> s, std::shared_ptr<Automati
 					std::shared_ptr<RouteGroup> group = r->route_group();
 
 					if (group && group->is_select() && group->is_active()) {
-						for (auto & ri : *(group->route_list())) {
+						std::shared_ptr<RouteList> grl = group->route_list();
+						for (auto & ri : *grl) {
 							if (ri != r) {
 								sl.push_back (ri);
 							}
