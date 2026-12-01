@@ -55,6 +55,8 @@ Session::add_folders (FolderList& new_folders)
 void
 Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableList& stripables)
 {
+	std::cerr << "build folders with starting folder: " << (f ? f->name() : std::string ("null")) << " and a list of " << stripables.size() << " stripables, to start at " << order << std::endl;
+
 	if (f) {
 		/* process folder contents */
 
@@ -62,6 +64,7 @@ Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableLis
 
 		f->get_contents (folder_contents);
 		f->set_presentation_order (order);
+		std::cerr << "\tset folder " << f->name() << " to order " << order << std::endl;
 		order++;
 
 		for (auto & fc : folder_contents) {
@@ -83,6 +86,7 @@ Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableLis
 			} else {
 				/* Assign this stripable a position "under" the folder */
 				fc->set_presentation_order (order, true);
+				std::cerr << "\tset folder stripable " << fc->name() << " to order " << order << std::endl;
 				++order;
 			}
 		}
@@ -101,6 +105,7 @@ Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableLis
 				build_folders (order, f, stripables);
 			} else {
 				(s)->set_presentation_order (order);
+				std::cerr << "\tset non-folder stripable " << s->name() << " to order " << order << std::endl;
 				++order;
 			}
 		}

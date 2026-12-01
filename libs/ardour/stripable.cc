@@ -168,8 +168,8 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 	if (a->is_surround_master ()) { cmp_a = -1; }
 	if (b->is_surround_master ()) { cmp_b = -1; }
 
-	/* ARDOUR-Editor: [Track|Bus|Master] (0) < VCA (3)
-	 * ARDOUR-Mixer : [Track|Bus] (0) < VCA (3) < Master (4)
+	/* ARDOUR-Editor: Master < Folder (0) < [Track|Bus] (1) < VCA (3)
+	 * ARDOUR-Mixer : Folder (0) < [Track|Bus] (1) < VCA (3) < Master (4)
 	 *
 	 * Mixbus-Editor: [Track|Bus] (0) < Mixbus (1) < VCA (3) < Master (4)
 	 * Mixbus-Mixer : [Track|Bus] (0) < Mixbus (1) < Master (2) < VCA (3)
@@ -190,7 +190,6 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 		cmp_a = 4;
 	}
 
-
 	if (b_flag & ARDOUR::PresentationInfo::VCA) {
 		cmp_b = 3;
 	}
@@ -206,8 +205,17 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 		cmp_b = 4;
 	}
 
-	if (cmp_a == cmp_b) {
-		return a->presentation_info().order() < b->presentation_info().order();
+	if (a->is_folder() || a->is_master()) {
+		cmp_a = a->presentation_info().order();
+	} else {
+		cmp_a = a->presentation_info().order() + 10000;
 	}
+
+	if (b->is_folder() || b->is_master()) {
+		cmp_b = b->presentation_info().order();
+	} else {
+		cmp_b = b->presentation_info().order() + 10000;
+	}
+
 	return cmp_a < cmp_b;
 }
