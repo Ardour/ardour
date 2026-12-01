@@ -86,7 +86,7 @@ FolderTimeAxisView::FolderTimeAxisView (PublicEditor& ed, Session* s, ArdourCanv
 	automation_button.set_tweaks(ArdourButton::TrackHeader);
 
 	expander.set_name ("route button");
-	expander.set_icon (ArdourIcon::ArrowRight);
+	expander.set_icon (ArdourIcon::Folder);
 	set_tooltip (expander, _("Show/Hide Folder Contents"));
 	expander.set_can_focus (false);
 	expander.signal_button_press_event().connect (sigc::mem_fun (*this, &FolderTimeAxisView::expand_collapse), false);
@@ -151,7 +151,7 @@ FolderTimeAxisView::expand_collapse (GdkEventButton*)
 	}
 
 	_expanded = !_expanded;
-	expander.set_icon (_expanded ? ArdourIcon::ArrowLeft : ArdourIcon::ArrowRight);
+	// expander.set_icon (_expanded ? ArdourIcon::ArrowLeft : ArdourIcon::ArrowRight);
 
 	return true;
 }
