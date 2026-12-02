@@ -126,6 +126,7 @@ protected:
 	friend class MeterStrip;
 	friend class RouteTimeAxisView;
 	friend class VCAMasterStrip;
+	friend class FolderStrip;
 	std::shared_ptr<ARDOUR::Stripable> _stripable;
 	std::shared_ptr<ARDOUR::PeakMeter> _meter;
 	std::shared_ptr<ARDOUR::Amp> _amp;
