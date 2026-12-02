@@ -2082,9 +2082,14 @@ PluginManager::vst3_discover_from_path (string const& path, bool cache_only)
 
 	DEBUG_TRACE (DEBUG::PluginManager, string_compose ("VST3: search along: [%1]\n", paths.to_string ()));
 
-	vector<string> plugin_objects;
+	vector<string> plugin_paths;
 
-	find_paths_matching_filter (plugin_objects, paths, vst3_filter, 0, false, true, true);
+	find_paths_matching_filter (plugin_paths, paths, vst3_filter, 0, false, true, true);
+
+	std::set<string> plugin_objects;
+	for (auto const& path : plugin_paths) {
+		plugin_objects.insert (PBD::canonical_path (path));
+	}
 
 #ifndef PLATFORM_WINDOWS
 	std::regex win_vst_regex ("Contents/\\w+-win/");
