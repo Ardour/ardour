@@ -121,7 +121,6 @@ ScaleProvider::set_state (const XMLNode& node, int /*version*/)
 	}
 
 	node.get_property (X_("key-enforcement"), _key_enforcement_policy);
-	std::cerr << "SProv @ " << this << " kep " << enum_2_string (_key_enforcement_policy);
 
 	return 0;
 }
