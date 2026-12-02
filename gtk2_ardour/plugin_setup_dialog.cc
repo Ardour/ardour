@@ -121,6 +121,8 @@ PluginSetupDialog::setup_output_presets ()
 
 	_out_presets.add_menu_elem (MenuElem (_("Automatic"), sigc::bind (sigc::mem_fun (*this, &PluginSetupDialog::select_output_preset), 0)));
 
+	const uint32_t n_audio = _cur_outputs.n_audio (); // may be zero during setup w/stict-i/o
+
 	if (ppc.find (0) != ppc.end ()) {
 		// anything goes
 		ppc.clear ();
@@ -130,16 +132,14 @@ PluginSetupDialog::setup_output_presets ()
 		ppc.insert (16);
 		ppc.insert (24);
 		ppc.insert (32);
-		if (ppc.find (_cur_outputs.n_audio ()) == ppc.end ()) {
-			ppc.insert (_cur_outputs.n_audio ());
+		if (n_audio > 0 && ppc.find (n_audio) == ppc.end ()) {
+			ppc.insert (n_audio);
 		}
 	}
 
-	const uint32_t n_audio = _cur_outputs.n_audio ();
-
-	bool have_matching_io = ppc.find (n_audio) != ppc.end ();
+	bool have_matching_io = n_audio > 0 && ppc.find (n_audio) != ppc.end ();
 	if (have_matching_io) {
-		_out_presets.add_menu_elem (MenuElem (preset_label (n_audio), sigc::bind (sigc::mem_fun (*this, &PluginSetupDialog::select_output_preset), n_audio)));
+		_out_presets.add_menu_elem (MenuElem (string_compose (_("Current (%1)"), preset_label (n_audio)), sigc::bind (sigc::mem_fun (*this, &PluginSetupDialog::select_output_preset), n_audio)));
 	}
 
 	if (ppc.size() > 6 && *ppc.rbegin () != n_audio) {
@@ -165,7 +165,7 @@ PluginSetupDialog::setup_output_presets ()
 	} else if (ppc.size() == 1 && _pi->strict_io ()) {
 		select_output_preset (*ppc.begin ());
 	} else {
-		select_output_preset (0);
+		select_output_preset (0); // Automatic / All
 	}
 }
 
