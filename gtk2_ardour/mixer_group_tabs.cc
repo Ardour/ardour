@@ -27,6 +27,7 @@
 #include "gtkmm2ext/colors.h"
 #include "gtkmm2ext/rgb_macros.h"
 
+#include "folder_strip.h"
 #include "mixer_group_tabs.h"
 #include "mixer_strip.h"
 #include "mixer_ui.h"
@@ -66,6 +67,12 @@ MixerGroupTabs::compute_tabs () const
 		MixerStrip* s = dynamic_cast<MixerStrip*> (av);
 
 		if (!s) {
+			FolderStrip* f = dynamic_cast<FolderStrip*> (av);
+			if (f) {
+				int ww = 0, wh = 0;
+				f->get_size_request (ww, wh);
+				x += ww;
+			}
 			continue;
 		}
 
