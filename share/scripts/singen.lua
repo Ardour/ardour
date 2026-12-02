@@ -1,7 +1,7 @@
 ardour {
 	["type"]    = "dsp",
 	name        = "SinGen",
-	category    = "Instrument",
+	category    = "Utility",
 	license     = "MIT",
 	author      = "Ardour Team",
 	description = [[Simple sine wave generator with gain and frequency controls]]
