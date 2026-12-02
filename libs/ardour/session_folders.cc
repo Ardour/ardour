@@ -45,72 +45,87 @@ Session::add_folders (FolderList& new_folders)
 	uint32_t initial_order = 0;
 #endif
 
-	StripableList sl (get_stripables());
 
+	StripableList sl (get_stripables());
 	build_folders (initial_order, nullptr, sl);
 
 	FolderAdded (new_folders); /* EMIT SIGNAL */
 }
 
 void
-Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableList& stripables)
+Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableList& global)
 {
-	std::cerr << "build folders with starting folder: " << (f ? f->name() : std::string ("null")) << " and a list of " << stripables.size() << " stripables, to start at " << order << std::endl;
+	PresentationInfo::ChangeSuspender cs;
 
-	if (f) {
-		/* process folder contents */
+	uint32_t level = (f ? f->folder_level() : 0);
+	std::vector<std::shared_ptr<Stripable>>    this_level;
 
-		std::vector<std::shared_ptr<Stripable>> folder_contents;
+	/* From the global list, pull out all stripables at this level.
 
-		f->get_contents (folder_contents);
-		f->set_presentation_order (order);
-		std::cerr << "\tset folder " << f->name() << " to order " << order << std::endl;
-		order++;
+	   Note that on recursive calls, we expect @param global to have
+	   already had already-dealt with stripables (i.e. from the levels
+	   above) reoved.
+	*/
 
-		for (auto & fc : folder_contents) {
-
-			/* We're going to order the folder content "under" this
-			 * folder no matter what, so remove it from stripables
-			 * (no subsequent consideration.
-			 */
-
-			stripables.remove (fc);
-
-			/* Check to see if it is a nested folder */
-
-			std::shared_ptr<Folder> ff = std::dynamic_pointer_cast<Folder> (fc);
-
-			if (ff) {
-				/* recurse */
-				build_folders (order, ff, stripables);
-			} else {
-				/* Assign this stripable a position "under" the folder */
-				fc->set_presentation_order (order, true);
-				std::cerr << "\tset folder stripable " << fc->name() << " to order " << order << std::endl;
-				++order;
-			}
+	for (auto s = global.begin(); s != global.end(); ) {
+		if ((*s)->folder_level() == level) {
+			this_level.push_back (*s);
+			s = global.erase (s);
+		} else {
+			/* We'll deal with this later */
+			++s;
 		}
-
-	} else {
-
-		/* work on whatever remains in stripables */
-
-		while (!stripables.empty()) {
-
-			auto s (stripables.front());
-			stripables.pop_front ();
-
-			std::shared_ptr<Folder> f = std::dynamic_pointer_cast<Folder> (s);
-			if (f) {
-				build_folders (order, f, stripables);
-			} else {
-				(s)->set_presentation_order (order);
-				std::cerr << "\tset non-folder stripable " << s->name() << " to order " << order << std::endl;
-				++order;
-			}
-		}
-
 	}
+
+	for (auto & s : this_level) {
+
+
+		std::shared_ptr<Folder> f = std::dynamic_pointer_cast<Folder> (s);
+
+		if (f) {
+
+			/* process folder contents */
+
+			std::vector<std::shared_ptr<Stripable>> folder_contents;
+
+			f->get_contents (folder_contents);
+			f->set_presentation_order (order);
+			std::cerr << "\tset folder " << f->name() << " to order " << order << std::endl;
+			order++;
+
+			for (auto & fc : folder_contents) {
+
+				/* We're going to order the folder content "under" this
+				 * folder no matter what, so remove it from stripables
+				 * (no subsequent consideration.
+				 */
+
+				global.remove (fc);
+
+				/* Check to see if it is a nested folder */
+
+				std::shared_ptr<Folder> ff = std::dynamic_pointer_cast<Folder> (fc);
+
+				if (ff) {
+					/* recurse */
+					build_folders (order, ff, global);
+				} else {
+					/* Assign this stripable a position "under" the folder */
+					fc->set_presentation_order (order, true);
+					std::cerr << "\tset folder stripable " << fc->name() << " to order " << order << std::endl;
+					++order;
+				}
+			}
+
+		} else {
+
+			(s)->set_presentation_order (order);
+			std::cerr << "\tset non-folder stripable " << s->name() << " to order " << order << std::endl;
+			++order;
+		}
+	}
+
+	PresentationInfo::send_static_change (PBD::PropertyChange (Properties::order));
 }
 
 void
