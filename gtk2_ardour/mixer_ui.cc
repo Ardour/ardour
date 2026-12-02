@@ -48,6 +48,7 @@
 #include "ardour/debug.h"
 #include "ardour/audio_port.h"
 #include "ardour/audio_track.h"
+#include "ardour/folder.h"
 #include "ardour/midi_track.h"
 #include "ardour/mixer_scene.h"
 #include "ardour/monitor_control.h"
@@ -73,6 +74,7 @@
 #include "widgets/tooltips.h"
 
 #include "foldback_strip.h"
+#include "folder_strip.h"
 #include "keyboard.h"
 #include "mixer_ui.h"
 #include "mixer_strip.h"
@@ -603,8 +605,21 @@ Mixer_UI::add_routes (RouteList& rlist)
 {
 	StripableList sl;
 
-	for (RouteList::iterator r = rlist.begin(); r != rlist.end(); ++r) {
-		sl.push_back (*r);
+	for (auto & r : rlist) {
+		sl.push_back (r);
+	}
+
+	add_stripables (sl);
+}
+
+
+void
+Mixer_UI::add_folders (FolderList& flist)
+{
+	StripableList sl;
+
+	for (auto & f : flist) {
+		sl.push_back (f);
 	}
 
 	add_stripables (sl);
@@ -645,6 +660,7 @@ Mixer_UI::add_stripables (StripableList& slist)
 
 			std::shared_ptr<Route> route;
 			std::shared_ptr<VCA> vca;
+			std::shared_ptr<Folder> folder;
 
 			if ((vca  = std::dynamic_pointer_cast<VCA> (*s))) {
 
@@ -658,6 +674,16 @@ Mixer_UI::add_stripables (StripableList& slist)
 				row[stripable_columns.stripable] = vca;
 
 				vms->signal_button_release_event().connect (sigc::bind (sigc::mem_fun(*this, &Mixer_UI::vca_button_release_event), vms));
+
+			} else if ((folder = std::dynamic_pointer_cast<Folder> (*s))) {
+
+				FolderStrip* fs = new FolderStrip (_session, folder);
+				TreeModel::Row row = *(track_model->append());
+
+				row[stripable_columns.text] = folder->name();
+				row[stripable_columns.visible] = fs->marked_for_display ();
+				row[stripable_columns.strip] = fs;
+				row[stripable_columns.stripable] = folder;
 
 			} else if ((route = std::dynamic_pointer_cast<Route> (*s))) {
 
@@ -1364,6 +1390,7 @@ Mixer_UI::set_session (Session* sess)
 	initial_track_display ();
 
 	_session->RouteAdded.connect (_session_connections, invalidator (*this), std::bind (&Mixer_UI::add_routes, this, _1), gui_context());
+	_session->FolderAdded.connect (_session_connections, invalidator (*this), std::bind (&Mixer_UI::add_folders, this, _1), gui_context());
 	_session->route_group_added.connect (_session_connections, invalidator (*this), std::bind (&Mixer_UI::add_route_group, this, _1), gui_context());
 	_session->route_group_removed.connect (_session_connections, invalidator (*this), std::bind (&Mixer_UI::route_groups_changed, this), gui_context());
 	_session->route_groups_reordered.connect (_session_connections, invalidator (*this), std::bind (&Mixer_UI::route_groups_changed, this), gui_context());
@@ -1845,6 +1872,16 @@ Mixer_UI::redisplay_track_list ()
 				vca_hpacker.pack_start (*vms, false, false);
 				vms->show ();
 				n_masters++;
+			}
+			continue;
+		}
+
+		FolderStrip* fs;
+
+		if ((fs = dynamic_cast<FolderStrip*> (s))) {
+			if (visible) {
+				vca_hpacker.pack_start (*fs, false, false);
+				fs->show ();
 			}
 			continue;
 		}
