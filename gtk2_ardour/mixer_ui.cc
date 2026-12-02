@@ -1880,8 +1880,16 @@ Mixer_UI::redisplay_track_list ()
 
 		if ((fs = dynamic_cast<FolderStrip*> (s))) {
 			if (visible) {
-				vca_hpacker.pack_start (*fs, false, false);
+				if (!fs->get_parent()) {
+					strip_packer.pack_start (*fs, false, false);
+				} else {
+					strip_packer.reorder_child (*fs, -1); // put at end
+				}
 				fs->show ();
+			} else {
+				if (fs->get_parent()) {
+					strip_packer.remove (*fs);
+				}
 			}
 			continue;
 		}
