@@ -273,6 +273,7 @@ private:
 	void add_sidebar_page (std::string const&, std::string const&, Gtk::Widget&);
 
 	void add_routes (ARDOUR::RouteList&);
+	void add_folders (ARDOUR::FolderList&);
 	void remove_strip (MixerStrip *);
 	void remove_foldback (FoldbackStrip *);
 	void remove_surround_master (SurroundStrip*);
@@ -480,6 +481,7 @@ private:
 	MixerStrip* strip_by_x (int x);
 
 	friend class MixerGroupTabs;
+	friend class FolderStrip;
 
 	void monitor_section_going_away ();
 	void monitor_section_attached ();
