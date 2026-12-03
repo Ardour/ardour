@@ -204,20 +204,18 @@ MidiPort::get_midi_buffer (pframes_t nframes)
 					_buffer->push_back (timestamp, Evoral::LIVE_MIDI_EVENT, size, ev);
 				}
 			} else {
-				if (buf[0] == MIDI_CMD_COMMON_SYSEX) {
-					if (sysex_midi_io_may_be_broken) {
-						size_t n = 0;
-						while (n < size) {
-							if (buf[n] == MIDI_CMD_COMMON_SYSEX_END) {
-								break;
-							}
-							++n;
+				if (sysex_midi_io_may_be_broken && buf[0] == MIDI_CMD_COMMON_SYSEX) {
+					size_t n = 0;
+					while (n < size) {
+						if (buf[n] == MIDI_CMD_COMMON_SYSEX_END) {
+							break;
 						}
-						if (n == size) {
-							PBD::error << string_compose (_("MIDI sysex message on port %1 not terminated within %2 bytes - ignored"), name(), size) << endmsg;
-						} else {
-							_buffer->push_back (timestamp, Evoral::LIVE_MIDI_EVENT, size, buf);
-						}
+						++n;
+					}
+					if (n == size) {
+						PBD::error << string_compose (_("MIDI sysex message on port %1 not terminated within %2 bytes - ignored"), name(), size) << endmsg;
+					} else {
+						_buffer->push_back (timestamp, Evoral::LIVE_MIDI_EVENT, size, buf);
 					}
 				} else {
 					_buffer->push_back (timestamp, Evoral::LIVE_MIDI_EVENT, size, buf);
