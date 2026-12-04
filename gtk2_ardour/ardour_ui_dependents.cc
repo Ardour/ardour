@@ -38,6 +38,7 @@
 #include "ardour/lv2_plugin.h"
 
 #include "gtkmm2ext/bindings.h"
+#include "gtkmm2ext/window_geometry_state.h"
 
 #include "actions.h"
 #include "ardour_message.h"
@@ -60,8 +61,10 @@
 #include "step_entry.h"
 #include "opts.h"
 
-#ifdef GDK_WINDOWING_X11
+#if defined(GDK_WINDOWING_X11)
 #include <ydk/gdkx.h>
+#elif defined(GDK_WINDOWING_WIN32)
+#include <ydk/gdkwin32.h>
 #endif
 
 #include "pbd/i18n.h"
@@ -328,10 +331,9 @@ ARDOUR_UI::setup_windows ()
 
 	_main_window.add (main_vpacker);
 
+	_main_window.realize_window ();
 	apply_window_settings (true);
-
-	setup_toplevel_window (_main_window, "", this);
-	_main_window.show_all ();
+	_main_window.get_child()->show_all ();
 
 	_tabs.set_show_tabs (false);
 
@@ -349,7 +351,7 @@ ARDOUR_UI::setup_windows ()
 }
 
 void
-ARDOUR_UI::apply_window_settings (bool with_size)
+ARDOUR_UI::apply_window_settings (bool with_geometry_state)
 {
 	const XMLNode* mnode = main_window_settings ();
 
@@ -359,63 +361,11 @@ ARDOUR_UI::apply_window_settings (bool with_size)
 
 	XMLProperty const* prop;
 
-	if (with_size) {
-		gint x = -1;
-		gint y = -1;
-		gint w = -1;
-		gint h = -1;
-
-		if ((prop = mnode->property (X_("x"))) != 0) {
-			x = atoi (prop->value());
-		}
-
-		if ((prop = mnode->property (X_("y"))) != 0) {
-			y = atoi (prop->value());
-		}
-
-		if ((prop = mnode->property (X_("w"))) != 0) {
-			w = atoi (prop->value());
-		}
-
-		if ((prop = mnode->property (X_("h"))) != 0) {
-			h = atoi (prop->value());
-		}
-
-		if (x >= 0 && y >= 0 && w >= 0 && h >= 0) {
-			_main_window.set_position (Gtk::WIN_POS_NONE);
-		}
-
-		if (x >= 0 && y >= 0) {
-			_main_window.move (x, y);
-		}
-
-		if (w > 0 && h > 0) {
-			_main_window.set_default_size (w, h);
-		}
-
-		if((prop = mnode->property (X_("state"))) != 0) {
-			guint window_state = 0;
-			std::string state = prop->value();
-			GFlagsClass* ec = (GFlagsClass*)g_type_class_ref(gdk_window_state_get_type());
-			std::string::size_type begin_index = 0;
-			while(begin_index < state.size()) {
-				auto sep_index = state.find(X_(";"), begin_index);
-				if(sep_index == std::string::npos) {
-					sep_index = state.size();
-				}
-				std::string s(state, begin_index, sep_index - begin_index);
-				if(GFlagsValue* flag = g_flags_get_value_by_nick(ec, s.c_str())) {
-					window_state |= flag->value;
-				}
-				begin_index = sep_index + 1;
-			}
-			if(window_state & GDK_WINDOW_STATE_MAXIMIZED) {
-				_main_window.maximize();
-			}
-			if(window_state & GDK_WINDOW_STATE_FULLSCREEN) {
-				_main_window.fullscreen();
-			}
-			g_type_class_unref(ec);
+	if (with_geometry_state) {
+		if (XMLNode* geometry_state = mnode->child("GeometryState")) {
+			Gtkmm2ext::set_geometry_state(_main_window, *geometry_state);
+		} else {
+			_main_window.show ();
 		}
 	}
 
