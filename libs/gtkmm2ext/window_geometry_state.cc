@@ -57,7 +57,6 @@ void get_geometry_state(Gtk::Window& window, XMLNode& node)
 	node.set_property ("y", my);
 	node.set_property ("w", mw);
 	node.set_property ("h", mh);
-	return ret;
 #endif
 }
 
@@ -90,15 +89,26 @@ void set_geometry_state(Gtk::Window& window, const XMLNode& node)
 	}
 #elif defined(__APPLE__)
 #elif defined(__linux__)
-	// Moved from ardour_ui_ed.cc (see 346123e619dc)
-	gint mx, my, mw, mh;
-	window.get_position (mx, my);
-	window.get_size (mw, mh);
-	ret.set_property ("x", mx);
-	ret.set_property ("y", my);
-	ret.set_property ("w", mw);
-	ret.set_property ("h", mh);
-	return ret;
+	int32_t x = -1;
+	int32_t y = -1;
+	int32_t w = -1;
+	int32_t h = -1;
+	node.get_property("x", x);
+	node.get_property("y", y);
+	node.get_property("w", w);
+	node.get_property("h", h);
+	if (x >= 0 && y >= 0 && w >= 0 && h >= 0) {
+		window.set_position (Gtk::WIN_POS_NONE);
+	}
+
+	if (x >= 0 && y >= 0) {
+		window.move (x, y);
+	}
+
+	if (w > 0 && h > 0) {
+		window.set_default_size (w, h);
+	}
+	window.show ();
 #endif
 }
 }
