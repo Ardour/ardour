@@ -63,6 +63,8 @@ public:
 	~ControlProtocolInfo ();
 
 	bool active () const;
+
+	std::map<std::string, std::vector<std::string>> enumerate_device_models () const;
 };
 
 class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR::SessionHandlePtr
