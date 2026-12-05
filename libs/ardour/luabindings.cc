@@ -520,7 +520,6 @@ LuaBindings::common (lua_State* L)
 
 		.addFunction ("equivalent_paths", &PBD::equivalent_paths)
 		.addFunction ("exists_and_writable", &PBD::exists_and_writable)
-		.addFunction ("clear_directory", &PBD::clear_directory)
 		.addFunction ("remove_directory", &PBD::remove_directory)
 		.addFunction ("tmp_writable_directory", &PBD::tmp_writable_directory)
 
