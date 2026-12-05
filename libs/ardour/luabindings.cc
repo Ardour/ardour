@@ -1710,13 +1710,17 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("is_compound", &Region::is_compound)
 		.addFunction ("captured_xruns", &Region::captured_xruns)
 
-		.addFunction ("has_transients", &Region::has_transients)
-		.addFunction ("transients", (AnalysisFeatureList (Region::*)())&Region::transients)
-
 		.addFunction ("load_plugin", &Region::load_plugin)
 		.addFunction ("add_plugin", &Region::add_plugin)
 		.addFunction ("remove_plugin", &Region::add_plugin)
 		.addFunction ("nth_plugin", &Region::nth_plugin)
+
+		.addFunction ("has_transients", &Region::has_transients)
+		.addFunction ("transients", (AnalysisFeatureList (Region::*)())&Region::transients)
+		.addFunction ("add_transient", &Region::add_transient)
+		.addFunction ("remove_transient", &Region::remove_transient)
+		.addFunction ("clear_transients", &Region::clear_transients)
+		.addFunction ("update_transient", &Region::update_transient)
 
 		/* editing operations */
 		.addFunction ("set_length", &Region::set_length)
@@ -1779,12 +1783,6 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("set_fade_out_shape", &AudioRegion::set_fade_out_shape)
 		.addFunction ("set_fade_out_length", &AudioRegion::set_fade_out_length)
 		.addRefFunction ("separate_by_channel", &AudioRegion::separate_by_channel)
-		.addFunction ("add_transient", &AudioRegion::add_transient)
-		.addFunction ("remove_transient", &AudioRegion::remove_transient)
-		.addFunction ("clear_transients", &AudioRegion::clear_transients)
-		.addRefFunction ("set_onsets", &AudioRegion::set_onsets)
-		.addRefFunction ("get_transients", &AudioRegion::get_transients)
-		.addFunction ("update_transient", &AudioRegion::update_transient)
 		.endClass ()
 
 		.deriveWSPtrClass <Source, SessionObject> ("Source")
