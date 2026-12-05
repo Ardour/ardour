@@ -3147,6 +3147,7 @@ LuaBindings::common (lua_State* L)
 
 
 		.deriveClass <RCConfiguration, PBD::Configuration> ("RCConfiguration")
+		.addFunction ("save_state", &RCConfiguration::save_state)
 #undef  CONFIG_VARIABLE
 #undef  CONFIG_VARIABLE_SPECIAL
 #define CONFIG_VARIABLE(Type,var,name,value) \
