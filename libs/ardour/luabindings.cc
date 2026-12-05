@@ -273,6 +273,7 @@ CLASSKEYS(std::vector<float*>);
 CLASSKEYS(std::vector<double>);
 CLASSKEYS(std::list<int64_t>);
 CLASSKEYS(std::vector<samplepos_t>);
+CLASSKEYS(std::map<std::string, std::vector<std::string>>);
 
 CLASSKEYS(ArdourMarker*);
 CLASSKEYS(Selectable*);
@@ -2403,6 +2404,9 @@ LuaBindings::common (lua_State* L)
 		.beginStdMap <std::string, PortManager::DPM> ("AudioPortMeters")
 		.endClass ()
 
+		.beginStdMap <std::string, std::vector<std::string>> ("ControlProtocolDeviceModels")
+		.endClass ()
+
 		// typedef std::map<std::string, MPM> PortManager::MIDIPortMeters;
 		.beginStdMap <std::string, PortManager::MPM> ("MIDIPortMeters")
 		.endClass ()
@@ -3129,6 +3133,7 @@ LuaBindings::common (lua_State* L)
 		.beginClass <ControlProtocolInfo> ("ControlProtocolInfo")
 		.addData ("name", &ControlProtocolInfo::name)
 		.addFunction ("active", &ControlProtocolInfo::active)
+		.addFunction ("enumerate_device_models", &ControlProtocolInfo::enumerate_device_models)
 		.endClass()
 
 		.beginConstStdList <ControlProtocolInfo*> ("ControlProtocolInfoList")

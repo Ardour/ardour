@@ -116,6 +116,15 @@ ControlProtocolInfo::active () const
 	return protocol && protocol->active ();
 }
 
+std::map<string, vector<string>>
+ControlProtocolInfo::enumerate_device_models () const
+{
+	if (descriptor) {
+		return descriptor->enumerate ();
+	}
+	return std::map<std::string, std::vector<std::string>> ();
+}
+
 ControlProtocolManager::ControlProtocolManager ()
 {
 	/* enum used here must be the highest SurfaceCallbackType */
