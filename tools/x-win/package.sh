@@ -631,6 +631,17 @@ fi
 cat >> $NSISFILE << EOF
   CreateShortCut "\$SMPROGRAMS\\${PRODUCT_ID}${SFX}\\Uninstall.lnk" "\$INSTDIR\\uninstall.exe" "" "\$INSTDIR\\uninstall.exe" 0
 SectionEnd
+EOF
+
+if test -z "$MIXBUS" -a -z "$LIVETRAX" -a -z "$VBM"; then
+	cat >> $NSISFILE << EOF
+Section "Lua CLI Shortcut" SecLuaCLI
+  CreateShortCut "\$SMPROGRAMS\\${PRODUCT_ID}${SFX}\\${PROGRAM_NAME} Lua.lnk" "\$INSTDIR\\bin\\${PRODUCT_NAME}${PRODUCT_VERSION}-lua.exe" "" "\$INSTDIR\\bin\\${PRODUCT_EXE}" 0
+SectionEnd
+EOF
+fi
+
+cat >> $NSISFILE << EOF
 LangString DESC_SecMainProg \${LANG_ENGLISH} "${PROGRAM_NAME} ${ARDOURVERSION}\$\\r\$\\n${VERSIONINFO}\$\\r\$\\n${ARDOURDATE}"
 LangString DESC_SecWASAPI \${LANG_ENGLISH} "WASAPI Audio Driver\$\\r\$\\nOnly works on Vista or later. Windows 10 Users may currently also experience issues if this is installed."
 EOF
