@@ -5,7 +5,7 @@ function factory () return function ()
 
 	for p in m:control_protocol_infos ():iter () do
 		print (p.name, p:active ())
-		for manufacturer, d in p:enumerate ():iter () do
+		for manufacturer, d in p:enumerate_device_models ():iter () do
 			if d:empty () then
 				print ("- ", manufacturer)
 			else

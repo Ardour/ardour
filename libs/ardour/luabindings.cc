@@ -273,7 +273,6 @@ CLASSKEYS(std::vector<float*>);
 CLASSKEYS(std::vector<double>);
 CLASSKEYS(std::list<int64_t>);
 CLASSKEYS(std::vector<samplepos_t>);
-CLASSKEYS(std::map<std::string, std::vector<std::string>>);
 
 CLASSKEYS(ArdourMarker*);
 CLASSKEYS(Selectable*);
@@ -520,7 +519,6 @@ LuaBindings::common (lua_State* L)
 
 		.addFunction ("equivalent_paths", &PBD::equivalent_paths)
 		.addFunction ("exists_and_writable", &PBD::exists_and_writable)
-		.addFunction ("clear_directory", &PBD::clear_directory)
 		.addFunction ("remove_directory", &PBD::remove_directory)
 		.addFunction ("tmp_writable_directory", &PBD::tmp_writable_directory)
 
@@ -3152,6 +3150,7 @@ LuaBindings::common (lua_State* L)
 
 
 		.deriveClass <RCConfiguration, PBD::Configuration> ("RCConfiguration")
+		.addFunction ("save_state", &RCConfiguration::save_state)
 #undef  CONFIG_VARIABLE
 #undef  CONFIG_VARIABLE_SPECIAL
 #define CONFIG_VARIABLE(Type,var,name,value) \
