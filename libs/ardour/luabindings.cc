@@ -273,7 +273,6 @@ CLASSKEYS(std::vector<float*>);
 CLASSKEYS(std::vector<double>);
 CLASSKEYS(std::list<int64_t>);
 CLASSKEYS(std::vector<samplepos_t>);
-CLASSKEYS(std::map<std::string, std::vector<std::string>>);
 
 CLASSKEYS(ArdourMarker*);
 CLASSKEYS(Selectable*);
