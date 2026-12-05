@@ -42,11 +42,23 @@ void get_geometry_state(Gtk::Window& window, XMLNode& node)
 	node.set_property("normal-top",    static_cast<int32_t>(window_placement.rcNormalPosition.top));
 	node.set_property("normal-right",  static_cast<int32_t>(window_placement.rcNormalPosition.right));
 	node.set_property("normal-bottom", static_cast<int32_t>(window_placement.rcNormalPosition.bottom));
-	node.set_property("max-x",         static_cast<int32_t>(window_placement.ptMaxPosition.x));
-	node.set_property("max-y",         static_cast<int32_t>(window_placement.ptMaxPosition.y));
-	node.set_property("min-x",         static_cast<int32_t>(window_placement.ptMinPosition.x));
-	node.set_property("min-y",         static_cast<int32_t>(window_placement.ptMinPosition.y));
-	node.set_property("show-cmd",                           window_placement.showCmd);
+	auto state = gdk_window->get_state();
+	bool maximized;
+	if (state & Gdk::WindowState::WINDOW_STATE_FULLSCREEN) {
+		maximized = (state & Gdk::WindowState::WINDOW_STATE_MAXIMIZED);
+	} else {
+		/* `Gdk::WindowState::WINDOW_STATE_ICONIFIED` overrides other states,
+		 * that is to say, `GdkWindow::get_state()` on a minimized window
+		 * only returns `WINDOW_STATE_ICONIFIED`. Since we're not remembering
+		 * the iconified state, we have to check if the window was maximized
+		 * before it is minimized.
+		 */
+		maximized = window_placement.showCmd == SW_SHOWMAXIMIZED || (
+			window_placement.showCmd == SW_SHOWMINIMIZED &&
+			(window_placement.flags & WPF_RESTORETOMAXIMIZED)
+		);
+	}
+	node.set_property("maximized",     maximized);
 #elif defined(__APPLE__)
 #elif defined(__linux__)
 	// Moved from ardour_ui_ed.cc (see 346123e619dc)
@@ -71,22 +83,19 @@ void set_geometry_state(Gtk::Window& window, const XMLNode& node)
 	node.get_property("normal-top",    reinterpret_cast<int32_t&>(window_placement.rcNormalPosition.top));
 	node.get_property("normal-right",  reinterpret_cast<int32_t&>(window_placement.rcNormalPosition.right));
 	node.get_property("normal-bottom", reinterpret_cast<int32_t&>(window_placement.rcNormalPosition.bottom));
-	node.get_property("max-x",         reinterpret_cast<int32_t&>(window_placement.ptMaxPosition.x));
-	node.get_property("max-y",         reinterpret_cast<int32_t&>(window_placement.ptMaxPosition.y));
-	node.get_property("min-x",         reinterpret_cast<int32_t&>(window_placement.ptMinPosition.x));
-	node.get_property("min-y",         reinterpret_cast<int32_t&>(window_placement.ptMinPosition.y));
-	node.get_property("show-cmd",                                 window_placement.showCmd);
-	if (window_placement.showCmd == SW_SHOWMINIMIZED ||
-		window_placement.showCmd == SW_HIDE)
-	{
-		window_placement.showCmd = SW_SHOW;
+	window_placement.ptMaxPosition.x = -1;
+	window_placement.ptMaxPosition.y = -1;
+	window_placement.ptMinPosition.x = -1;
+	window_placement.ptMinPosition.y = -1;
+	bool maximized = false;
+	node.get_property("maximized",     maximized);
+	if (maximized) {
+		window_placement.showCmd = SW_SHOWMAXIMIZED;
+	} else {
+		window_placement.showCmd = SW_SHOWNORMAL;
 	}
-	SetWindowPlacement(hwnd, &window_placement);
 	window.show ();
-	if (window_placement.showCmd == SW_SHOWMAXIMIZED)
-	{
-		window.maximize ();
-	}
+	SetWindowPlacement(hwnd, &window_placement);
 #elif defined(__APPLE__)
 #elif defined(__linux__)
 	int32_t x = -1;
