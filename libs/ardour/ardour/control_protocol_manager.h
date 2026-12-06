@@ -58,7 +58,7 @@ class LIBARDOUR_API ControlProtocolInfo
 	bool active () const;
 	std::vector<CPDeviceIdentifier> active_devices () const;
 
-	std::map<std::string, std::vector<std::string>> enumerate_device_models () const;
+	std::vector<CPDeviceIdentifier> enumerate_device_models () const;
 
 	ControlProtocolDescriptor*    get_descriptor();
 
@@ -67,7 +67,6 @@ class LIBARDOUR_API ControlProtocolInfo
 
 	bool remove_instance (CPDeviceIdentifier const &, std::vector<uint32_t>&, bool&);
 	std::vector<CPDeviceIdentifier> remove_all_instances (std::vector<uint32_t>&, bool&);
-	std::vector<CPDeviceIdentifier> active_devices() const;
 
 	void set_session (Session&);
 

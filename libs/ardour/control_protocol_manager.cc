@@ -356,40 +356,7 @@ ControlProtocolInfo::remove_all_instances (std::vector<uint32_t>& supported_surf
 		/* instance is deleted by descriptor interface */
 	}
 
-std::vector<CPDeviceIdentifier>
-ControlProtocolInfo::active_devices () const
-{
-	std::vector<CPDeviceIdentifier> devices;
-	PBD::RWLock::ReaderLock lm (instance_lock);
-
-	for (auto const & instance : instances) {
-		devices.push_back (instance->device_identifier());
-	}
-
-	return devices;
-}
-
-int
-ControlProtocolInfo::activate (CPDeviceIdentifier const & cpdi)
-{
-	ControlProtocol* cp = get_instance (cpdi);
-
-	if (!cp) {
-		return -1;
-	}
-
-	return cp->set_active (true);
-}
-
-int
-ControlProtocolInfo::deactivate (CPDeviceIdentifier const & cpdi)
-{
-	ControlProtocol* cp = get_instance (cpdi);
-	if (!cp) {
-		return -1;
-	}
-
-	return cp->set_active (false);
+	return cpdis;
 }
 
 bool
@@ -400,14 +367,14 @@ ControlProtocolInfo::active () const
 }
 
 
-std::map<string, vector<string>>
+std::vector<CPDeviceIdentifier>
 ControlProtocolInfo::enumerate_device_models () const
 {
 	if (descriptor) {
 		return descriptor->enumerate ();
 	}
 
-	return std::map<std::string, std::vector<std::string>> ();
+	return std::vector<CPDeviceIdentifier>();
 }
 
 bool
@@ -451,7 +418,6 @@ ControlProtocolInfo::set_session (Session& s)
 
 /* -------------------- */
 
->>>>>>> f3f471a09f (initial support for multiple control surface instances (libs))
 ControlProtocolManager::ControlProtocolManager ()
 	: pending_state (nullptr)
 {
