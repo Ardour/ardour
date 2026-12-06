@@ -192,7 +192,11 @@ ControlProtocolInfo::ControlProtocolInfo (std::string const & pathstr)
 
 ControlProtocolInfo::~ControlProtocolInfo ()
 {
-	remove_all_instances ();
+	std::vector<uint32_t> ignored;
+	bool also_ignored;
+
+	ignored.assign (CreateSession + 1, 0);
+	remove_all_instances (ignored, also_ignored);
 
 	if (descriptor) {
 		delete (Glib::Module*) descriptor->module;
@@ -286,13 +290,27 @@ ControlProtocolInfo::add_instance (Session& session, CPDeviceIdentifier const & 
 }
 
 bool
-ControlProtocolInfo::remove_instance (CPDeviceIdentifier const & cpdi)
+ControlProtocolInfo::remove_instance (CPDeviceIdentifier const & cpdi, std::vector<uint32_t>& supported_surface_callbacks, bool& ssc_change)
 {
 	PBD::RWLock::WriterLock lm (instance_lock);
 	ControlProtocol* to_be_deleted = nullptr;
 
 	for (auto ii = instances.begin(); ii != instances.end(); ++ii) {
 		if ((*ii)->device_identifier() == cpdi) {
+
+
+			if ((*ii)->surface_callback) {
+				std::vector<SurfaceCallbackType> stcs = (*ii)->supported_surface_callbacks ();
+				if (!stcs.empty()) {
+					for (auto stc : stcs) {
+						if (supported_surface_callbacks[stc]) {
+							supported_surface_callbacks[stc]--;
+						}
+					}
+					ssc_change = true;
+				}
+			}
+
 			to_be_deleted = *ii;
 			instances.erase (ii);
 			break;
@@ -308,13 +326,26 @@ ControlProtocolInfo::remove_instance (CPDeviceIdentifier const & cpdi)
 }
 
 std::vector<CPDeviceIdentifier>
-ControlProtocolInfo::remove_all_instances ()
+ControlProtocolInfo::remove_all_instances (std::vector<uint32_t>& supported_surface_callbacks, bool& ssc_change)
 {
 	std::vector<ControlProtocol*> to_be_deleted;
 	std::vector<CPDeviceIdentifier> cpdis;
 
 	{
 		PBD::RWLock::ReaderLock lm (instance_lock);
+
+		for (auto & inst : instances) {
+			std::vector<SurfaceCallbackType> stcs = inst->supported_surface_callbacks ();
+			if (!stcs.empty()) {
+				for (auto stc : stcs) {
+					if (supported_surface_callbacks[stc]) {
+						supported_surface_callbacks[stc]--;
+						ssc_change = true;
+					}
+				}
+			}
+		}
+
 		to_be_deleted = instances;
 		instances.clear ();
 	}
@@ -424,6 +455,8 @@ ControlProtocolInfo::set_session (Session& s)
 ControlProtocolManager::ControlProtocolManager ()
 	: pending_state (nullptr)
 {
+	/* enum used here must be the highest SurfaceCallbackType */
+	_supported_surface_callbacks.assign (CreateSession + 1, 0);
 }
 
 ControlProtocolManager::~ControlProtocolManager ()
@@ -541,13 +574,28 @@ ControlProtocolManager::activate (bool detected, CPDeviceIdentifier const & cpdi
 
 	if (!cp->active()) {
 
-		cpi->remove_instance (cpdi);
+		/* This handles a failure case, so do not update ssc info */
+		bool also_ignored = false;
+		std::vector<uint32_t> ignored;
+		ignored.assign (CreateSession + 1, 0);
+		cpi->remove_instance (cpdi, ignored, also_ignored);
 
 	} else if (!was_active) {
 
 		if (!detected) {
 			/* this was a user request, update our CPDeviceIdentifier record */
 			set_requested_status (cpdi, RequestedOn);
+		}
+
+
+		if (cp->surface_callback) {
+			std::vector<SurfaceCallbackType> stcs = cp->supported_surface_callbacks ();
+			if (!stcs.empty()) {
+				for (auto stc : stcs) {
+					_supported_surface_callbacks[stc]++;
+				}
+				SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
+			}
 		}
 
 		ProtocolStatusChange (cpdi, true);
@@ -571,7 +619,14 @@ ControlProtocolManager::deactivate (bool detected, CPDeviceIdentifier const & cp
 	 * done. Just destroy the instance.
 	 */
 
-	cpi->remove_instance (cpdi);
+	bool ssc_change = false;
+
+	cpi->remove_instance (cpdi, _supported_surface_callbacks, ssc_change);
+
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange(); /* EMIT SIGNAL */
+	}
+
 	ProtocolStatusChange (cpdi, false); /* EMIT SIGNAL */
 
 	return 0;
@@ -597,9 +652,14 @@ ControlProtocolManager::drop_protocols ()
 	std::cerr << "Drop protoocls\n";
 
 	PBD::RWLock::WriterLock lm (_protocols_lock);
+	bool ssc_change = false;
 
 	for (auto const& cpi : _control_protocol_info) {
-		(void) cpi->remove_all_instances ();
+		(void) cpi->remove_all_instances (_supported_surface_callbacks, ssc_change);
+	}
+
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
 	}
 
 	/* Unlike ::remove_all_instances(), there's no ProtocolStatusChange
@@ -610,10 +670,16 @@ ControlProtocolManager::drop_protocols ()
 void
 ControlProtocolManager::remove_all_instances (ControlProtocolInfo& cpi)
 {
-	std::vector<CPDeviceIdentifier> instances (cpi.remove_all_instances ());
+	bool ssc_change = false;
+
+	std::vector<CPDeviceIdentifier> instances (cpi.remove_all_instances (_supported_surface_callbacks, ssc_change));
+
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
+	}
 
 	for (auto const & cpid : instances) {
-		ProtocolStatusChange (cpid, false);
+		ProtocolStatusChange (cpid, false); /* EMIT SIGNAL */
 	}
 }
 
@@ -991,7 +1057,21 @@ ControlProtocolManager::stripable_selection_changed (StripableNotificationListPt
 	}
 }
 
-#if 0
+std::vector<SurfaceCallbackType>
+ControlProtocolManager::supported_surface_callbacks () const
+{
+	std::vector<SurfaceCallbackType> existing ({CreateSession});
+	std::vector<SurfaceCallbackType> supported;
+
+	for (auto stc : existing) {
+		if (_supported_surface_callbacks[stc]) {
+			supported.push_back (stc);
+		}
+	}
+
+	return supported;
+}
+
 void
 ControlProtocolManager::do_surface_callback (bool only_once, SurfaceCallbackType type, void* arg)
 {
@@ -1011,7 +1091,7 @@ ControlProtocolManager::do_surface_callback (bool only_once, SurfaceCallbackType
 			ControlProtocol::SurfaceCallback sc = cp->surface_callback;
 			if (sc) {
 				lm.release ();
-				(cp->*sc) (type, arg);
+				sc (type, arg);
 				if (only_once) {
 					return;
 				}
@@ -1020,4 +1100,4 @@ ControlProtocolManager::do_surface_callback (bool only_once, SurfaceCallbackType
 		}
 	}
 }
-#endif
+

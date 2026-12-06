@@ -64,8 +64,10 @@ class LIBARDOUR_API ControlProtocolInfo
 
 	ControlProtocol* get_instance (CPDeviceIdentifier const &);
 	ControlProtocol* add_instance (Session&, CPDeviceIdentifier const &);
-	bool remove_instance (CPDeviceIdentifier const &);
-	std::vector<CPDeviceIdentifier> remove_all_instances ();
+
+	bool remove_instance (CPDeviceIdentifier const &, std::vector<uint32_t>&, bool&);
+	std::vector<CPDeviceIdentifier> remove_all_instances (std::vector<uint32_t>&, bool&);
+	std::vector<CPDeviceIdentifier> active_devices() const;
 
 	void set_session (Session&);
 
@@ -131,6 +133,10 @@ class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR
 	void                                                            stripable_selection_changed (ARDOUR::StripableNotificationListPtr);
 	static PBD::Signal<void (ARDOUR::StripableNotificationListPtr)> StripableSelectionChanged;
 
+	void do_surface_callback (bool once_only, ARDOUR::SurfaceCallbackType type, void* arg = nullptr);
+	PBD::Signal<void()> SupportedSurfaceCallbackChange;
+	std::vector<ARDOUR::SurfaceCallbackType> supported_surface_callbacks () const;
+
 	typedef std::list<CPDeviceIdentifier> SupportedDevices;
 	std::list<CPDeviceIdentifier> devices() const;
 
@@ -142,6 +148,7 @@ private:
 
 	mutable PBD::RWLock             _protocols_lock;
 	std::list<ControlProtocolInfo*> _control_protocol_info;
+	std::vector<uint32_t>           _supported_surface_callbacks;
 	XMLNode*                        pending_state;
 
 	struct CPDeviceStatus {
