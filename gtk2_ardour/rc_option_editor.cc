@@ -1613,8 +1613,9 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 			std::unordered_set<std::string> manufacturers;
 
 			ControlProtocolManager& m = ControlProtocolManager::instance ();
+			auto devices (m.devices());
 
-			for (auto const & cpdi : m.devices()) {
+			for (auto const & cpdi : devices) {
 
 				TreeModel::Row manufacturer;
 				bool found = false;
