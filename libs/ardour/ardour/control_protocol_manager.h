@@ -101,7 +101,7 @@ class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR
 	void probe_midi_control_protocols ();
 	void probe_usb_control_protocols (bool, uint16_t, uint16_t);
 
-	const std::list<ControlProtocolInfo*> control_protocol_infos () const {
+	std::list<ControlProtocolInfo*> control_protocol_infos () const {
 		PBD::RWLock::ReaderLock lm (_protocols_lock);
 		/* return a (shallow) copy */
 		return _control_protocol_info;
