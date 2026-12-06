@@ -3,25 +3,27 @@ ardour { ["type"] = "Snippet", name = "Control Protocol Manager" }
 function factory () return function ()
 	local m = ARDOUR.ControlProtocolManager:manager ()
 
-	for p in m:control_protocol_infos ():iter () do
-		print (p.name, p:active ())
-		for manufacturer, d in p:enumerate_device_models ():iter () do
-			if d:empty () then
-				print ("- ", manufacturer)
-			else
-				for device in d:iter () do
-					print ("* ", manufacturer, ":", device)
-				end
-			end
+	for d in m:devices ():iter () do
+		print (d.protocol_name, "|",  d.manufacturer, "|", d.device_name)
+	end
+
+	for d in m:devices ():iter () do
+		local nfo = m:cpi_by_name (d.protocol_name)
+		if d.device_name == "" then
+			print (d.protocol_name, ":", nfo:active())
+		else
+			print (d.protocol_name, "|", d.device_name, ":", nfo:is_active(d))
 		end
 	end
 
-	for p in m:control_protocol_infos ():iter () do
-		if p.name == "Generic MIDI" and not p:active () then
-			m:activate (p, "Any Generic MIDI")
+	-- note this requires a session
+	for d in m:devices ():iter () do
+		if d.protocol_name == "MCP" then
+			m:activate (d);
 		end
-		if p.name == "PreSonus FaderPort" and p:active () then
-			m:deactivate (p, "")
+		if d.protocol_name == "Generic MIDI" and d.device_name == "Generic MIDI" then
+			m:activate (d);
 		end
 	end
+
 end end
