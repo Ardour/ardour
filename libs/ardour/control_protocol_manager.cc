@@ -127,8 +127,6 @@ ControlProtocolInfo::enumerate_device_models () const
 
 ControlProtocolManager::ControlProtocolManager ()
 {
-	/* enum used here must be the highest SurfaceCallbackType */
-	_supported_surface_callbacks.assign (CreateSession + 1, 0);
 }
 
 ControlProtocolManager::~ControlProtocolManager ()
@@ -250,16 +248,6 @@ ControlProtocolManager::activate (ControlProtocolInfo& cpi, std::string const & 
 		teardown (cpi, false);
 	}
 
-	if (cp->surface_callback) {
-		std::vector<SurfaceCallbackType> stcs = cp->supported_surface_callbacks ();
-		if (!stcs.empty()) {
-			for (auto stc : stcs) {
-				_supported_surface_callbacks[stc]++;
-			}
-			SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
-		}
-	}
-
 	return 0;
 }
 
@@ -289,22 +277,11 @@ ControlProtocolManager::drop_protocols ()
 	std::cerr << "Drop protoocls\n";
 
 	PBD::RWLock::WriterLock lm (_protocols_lock);
-	bool ssc_change = false;
 
 	for (auto const& p : _control_protocol_info) {
 		// mark existing protocols as requested
 		// otherwise the ControlProtocol instances are not recreated in set_session
 		if (p->protocol) {
-
-			std::vector<SurfaceCallbackType> stcs = p->protocol->supported_surface_callbacks ();
-			if (!stcs.empty()) {
-				for (auto stc : stcs) {
-					if (_supported_surface_callbacks[stc]) {
-						_supported_surface_callbacks[stc]--;
-						ssc_change = true;
-					}
-				}
-			}
 
 			p->requested = true;
 			p->protocol  = 0;
@@ -317,10 +294,6 @@ ControlProtocolManager::drop_protocols ()
 	}
 
 	_control_protocols.clear ();
-
-	if (ssc_change) {
-		SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
-	}
 }
 
 ControlProtocol*
@@ -387,18 +360,6 @@ ControlProtocolManager::teardown (ControlProtocolInfo& cpi, bool lock_required)
 	delete cpi.state;
 	cpi.state = new XMLNode (cpi.protocol->get_state ());
 	cpi.state->set_property (X_("active"), false);
-
-	if (cpi.protocol->surface_callback) {
-		std::vector<SurfaceCallbackType> stcs = cpi.protocol->supported_surface_callbacks ();
-		if (!stcs.empty()) {
-			for (auto stc : stcs) {
-				if (_supported_surface_callbacks[stc]) {
-					_supported_surface_callbacks[stc]--;
-				}
-			}
-			SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
-		}
-	}
 
 	cpi.descriptor->destroy (cpi.protocol);
 
@@ -787,34 +748,3 @@ ControlProtocolManager::stripable_selection_changed (StripableNotificationListPt
 	}
 }
 
-std::vector<SurfaceCallbackType>
-ControlProtocolManager::supported_surface_callbacks () const
-{
-	std::vector<SurfaceCallbackType> existing ({CreateSession});
-	std::vector<SurfaceCallbackType> supported;
-
-	for (auto stc : existing) {
-		if (_supported_surface_callbacks[stc]) {
-			supported.push_back (stc);
-		}
-	}
-
-	return supported;
-}
-
-void
-ControlProtocolManager::do_surface_callback (bool only_once, SurfaceCallbackType type, void* arg)
-{
-	PBD::RWLock::ReaderLock lm (_protocols_lock);
-	for (auto const& p : _control_protocols) {
-		ControlProtocol::SurfaceCallback sc = p->surface_callback;
-		if (sc) {
-			lm.release ();
-			sc (type, arg);
-			if (only_once) {
-				return;
-			}
-			lm.acquire ();
-		}
-	}
-}
