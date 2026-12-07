@@ -54,7 +54,7 @@ delete_maschine2 (ControlProtocol* cp)
 static std::vector<CPDeviceIdentifier>
 enumerate_maschine2 ()
 {
-	return { CPDeviceIdentifier {"NI Maschine2", "Native Instruments", "Maschine 2") };
+	return { CPDeviceIdentifier ("NI Maschine2", "Native Instruments", "Maschine 2") };
 }
 
 static ControlProtocolDescriptor maschine2_descriptor = {
