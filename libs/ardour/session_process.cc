@@ -1805,6 +1805,28 @@ Session::unbang_trigger_at (int32_t route_index, int32_t row_index)
 	return false;
 }
 
+bool
+Session::toggle_arm_trigger_at (int32_t route_index, int32_t row_index)
+{
+	std::shared_ptr<TriggerBox> tb = triggerbox_at (route_index);
+	if (!tb) {
+		return false;
+	}
+	tb->toggle_arm_trigger_at (row_index);
+	return true;
+}
+
+bool
+Session::toggle_rec_enable_triggerbox_at (int32_t route_index)
+{
+	std::shared_ptr<TriggerBox> tb = triggerbox_at (route_index);
+	if (!tb) {
+		return false;
+	}
+	tb->set_record_enabled (!tb->record_enabled ());
+	return true;
+}
+
 std::shared_ptr<TriggerBox>
 Session::triggerbox_at (int32_t route_index) const
 {

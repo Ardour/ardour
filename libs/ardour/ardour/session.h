@@ -1435,6 +1435,8 @@ public:
 	TriggerPtr trigger_at (int32_t route_index, int32_t row_index) const;
 	bool bang_trigger_at(int32_t route_index, int32_t row_index, float velocity = 1.0);
 	bool unbang_trigger_at(int32_t route_index, int32_t row_index);
+	bool toggle_arm_trigger_at (int32_t route_index, int32_t row_index);
+	bool toggle_rec_enable_triggerbox_at (int32_t route_index);
 	void clear_cue (int row_index);
 	std::shared_ptr<TriggerBox> armed_triggerbox () const;
 	std::shared_ptr<TriggerBox> rec_enabled_triggerbox () const;
