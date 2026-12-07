@@ -21,8 +21,6 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <win32/ydk/gdkwin32.h>
-#elif defined(__APPLE__)
-#elif defined(__linux__)
 #endif
 
 #if defined(_WIN32)
@@ -59,8 +57,7 @@ void get_geometry_state(Gtk::Window& window, XMLNode& node)
 		);
 	}
 	node.set_property("maximized",     maximized);
-#elif defined(__APPLE__)
-#elif defined(__linux__)
+#else
 	// Moved from ardour_ui_ed.cc (see 346123e619dc)
 	gint mx, my, mw, mh;
 	window.get_position (mx, my);
@@ -96,8 +93,7 @@ void set_geometry_state(Gtk::Window& window, const XMLNode& node)
 	}
 	window.show ();
 	SetWindowPlacement(hwnd, &window_placement);
-#elif defined(__APPLE__)
-#elif defined(__linux__)
+#else
 	int32_t x = -1;
 	int32_t y = -1;
 	int32_t w = -1;
