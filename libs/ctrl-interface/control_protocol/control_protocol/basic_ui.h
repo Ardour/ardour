@@ -197,6 +197,8 @@ class LIBCONTROLCP_API BasicUI {
 	TriggerDisplay trigger_display_at (int x, int y);
 	void bang_trigger_at (int x, int y);
 	void unbang_trigger_at (int x, int y);
+	void toggle_arm_trigger_at (int x, int y);
+	void toggle_rec_enable_triggerbox_at (int x);
 
 	/* it would be nice to use TriggerPtr here but that implies including ardour/triggerbox.h */
 	std::shared_ptr<ARDOUR::Trigger> find_trigger (int x, int y);

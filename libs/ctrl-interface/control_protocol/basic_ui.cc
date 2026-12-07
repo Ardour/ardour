@@ -969,6 +969,18 @@ BasicUI::unbang_trigger_at (int x, int y)
 	session->unbang_trigger_at (_tbank_start_route + x, _tbank_start_row + y);
 }
 
+void
+BasicUI::toggle_arm_trigger_at (int x, int y)
+{
+	session->toggle_arm_trigger_at (_tbank_start_route + x, _tbank_start_row + y);
+}
+
+void
+BasicUI::toggle_rec_enable_triggerbox_at (int x)
+{
+	session->toggle_rec_enable_triggerbox_at (_tbank_start_route + x);
+}
+
 
 #if 0
 this stuff is waiting to go in so that all UIs can offer complex solo/mute functionality
