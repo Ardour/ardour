@@ -67,86 +67,86 @@ const string            ControlProtocolManager::state_node_name = X_("ControlPro
 PBD::Signal<void (StripableNotificationListPtr)> ControlProtocolManager::StripableSelectionChanged;
 
 /*
-  Control Protocol lifecycle/lifetime management:
-
-The ControlProtocolManager object is a singleton that is created upon demand,
-and persists until program termination.
-
-Modules (shared libs/DLLs) are discovered during global initialization of
-libardour (ARDOUR::init()), via
-ControlProtocolManager::discover_control_protocols(). This finds the files, and
-creates a ControlProtocolInfo object for each file, along with finding and
-calling the function in the module that provides the ControlProtocolDescriptor.
-
-The list of ControlProtocolInfo objects is not changed from that point on,
-until program termination.
-
-ControlProtocolInfo objects provide add_instance(), remove_instance() and
-remove_all_instances() methods. The first two are used to instantiate and
-activate an instance of a ControlProtocol object via the function pointers
-provided by a given module's descriptor. They also provide ::set_state() and
-::get_state(). These two different aspects of the API are used as follows:
-
-1. During application startup, no instances of any control protocls are
-created. However, global state will be deserialized from the config file, and
-is passed to the ControlProtocolManager where a copy is and retained.
-
-2. As a session is loaded, if it has any state related to control protocols
-(i.e. is not a new session), this will be passed to the ControlProtocolManager,
-replacing the global state previously provided (which is deleted).
-
-3. At the completion of session loading, ControlProtocolManager::use_state()
-will be called, which will make appropriate calls to each ControlProtocolInfo's
-::set_state() method, using the retained state from either #1 or #2 above. This
-may instantiate/activate instances of various control protocols (or may do nothing).
-
-4. During the lifetime of a session, the user may manually activate or
-deactivate certain control protocols. Doing do will use the ::add_instance()
-and ::remove_instance() methods.
-
-5. The user may also connect hardware that has associated control surface
-support. This will lead to calls to ControlProtocolManager's
-::probe_usb_control_protocols() and ::probe_midi_control_protocols() methods,
-which will in turn give ControlProtocolInfo objects that opportunity to
-automatically instantiate the relevant instances of their module.
-
-6. A call to each of these discovery mechanisms will also be made after
-::use_state() has been called, to pick up any hardware that has been collected
-since the last time ControlProtocolManager::set_state() was saved to disk.
-
-7. After the combination of ::use_state() and the discovery calls has been made
-(i.e. near the end of session loading). ControlProtocolManager::get_state() may
-be called to save the current state to the global config file. This will not
-override the state saved with the session, but will be used when creating new
-sessions in the future.
-
-When a session is destroyed, it tells the ControlProtocolManager to remove all
-instances, which iterates over the list of ControlProtocolInfo objects and
-makes the same request of them (deactivating and the destroying each instance
-created from the module represented by that object).
-
-Thus, in the period between session destruction and reloading (should that
-occur), the ControlProtocolManager retains a list of ControlProtocolInfo
-objects which described the modules found at startup, but there are no
-instances of any control protocols.
-
-The reason for this ordering is as follows: we cannot create most control
-protocol instances until it is possible to create ports, and the set of control
-surfaces that is enabled while a session is loaded is considered to be a
-per-session setting. Consequently, we cannot instantiate control protocols
-until the session is loaded and the engine is running, so that we have (a)
-state (either from the global config file for new sessions, or the session file
-for existing sessions) (b) the ability to create ports.
-
-However, since we can also stop and restart the engine at arbitrary times, we
-also need to repeat the calls to ::use_state() along with the discovery methods
-whenever the engine restarts (with a session loaded).
-
-THIS IS ACTUALLY MORE TRICKY THAN IT LOOKS, because port names for the same
-hardware may change across engine starts (different engine, or other
-things). We sort of just want to do "reestablish" connections and nothing more,
-but that may not work.
-*/
+ *  Control Protocol lifecycle/lifetime management:
+ *
+ * The ControlProtocolManager object is a singleton that is created upon demand,
+ * and persists until program termination.
+ *
+ * Modules (shared libs/DLLs) are discovered during global initialization of
+ * libardour (ARDOUR::init()), via
+ * ControlProtocolManager::discover_control_protocols(). This finds the files, and
+ * creates a ControlProtocolInfo object for each file, along with finding and
+ * calling the function in the module that provides the ControlProtocolDescriptor.
+ *
+ * The list of ControlProtocolInfo objects is not changed from that point on,
+ * until program termination.
+ *
+ * ControlProtocolInfo objects provide add_instance(), remove_instance() and
+ * remove_all_instances() methods. The first two are used to instantiate and
+ * activate an instance of a ControlProtocol object via the function pointers
+ * provided by a given module's descriptor. They also provide ::set_state() and
+ * ::get_state(). These two different aspects of the API are used as follows:
+ *
+ * 1. During application startup, no instances of any control protocls are
+ * created. However, global state will be deserialized from the config file, and
+ * is passed to the ControlProtocolManager where a copy is and retained.
+ *
+ * 2. As a session is loaded, if it has any state related to control protocols
+ * (i.e. is not a new session), this will be passed to the ControlProtocolManager,
+ * replacing the global state previously provided (which is deleted).
+ *
+ * 3. At the completion of session loading, ControlProtocolManager::use_state()
+ * will be called, which will make appropriate calls to each ControlProtocolInfo's
+ * ::set_state() method, using the retained state from either #1 or #2 above. This
+ * may instantiate/activate instances of various control protocols (or may do nothing).
+ *
+ * 4. During the lifetime of a session, the user may manually activate or
+ * deactivate certain control protocols. Doing do will use the ::add_instance()
+ * and ::remove_instance() methods.
+ *
+ * 5. The user may also connect hardware that has associated control surface
+ * support. This will lead to calls to ControlProtocolManager's
+ * ::probe_usb_control_protocols() and ::probe_midi_control_protocols() methods,
+ * which will in turn give ControlProtocolInfo objects that opportunity to
+ * automatically instantiate the relevant instances of their module.
+ *
+ * 6. A call to each of these discovery mechanisms will also be made after
+ * ::use_state() has been called, to pick up any hardware that has been collected
+ * since the last time ControlProtocolManager::set_state() was saved to disk.
+ *
+ * 7. After the combination of ::use_state() and the discovery calls has been made
+ * (i.e. near the end of session loading). ControlProtocolManager::get_state() may
+ * be called to save the current state to the global config file. This will not
+ * override the state saved with the session, but will be used when creating new
+ * sessions in the future.
+ *
+ * When a session is destroyed, it tells the ControlProtocolManager to remove all
+ * instances, which iterates over the list of ControlProtocolInfo objects and
+ * makes the same request of them (deactivating and the destroying each instance
+ * created from the module represented by that object).
+ *
+ * Thus, in the period between session destruction and reloading (should that
+ * occur), the ControlProtocolManager retains a list of ControlProtocolInfo
+ * objects which described the modules found at startup, but there are no
+ * instances of any control protocols.
+ *
+ * The reason for this ordering is as follows: we cannot create most control
+ * protocol instances until it is possible to create ports, and the set of control
+ * surfaces that is enabled while a session is loaded is considered to be a
+ * per-session setting. Consequently, we cannot instantiate control protocols
+ * until the session is loaded and the engine is running, so that we have (a)
+ * state (either from the global config file for new sessions, or the session file
+ * for existing sessions) (b) the ability to create ports.
+ *
+ * However, since we can also stop and restart the engine at arbitrary times, we
+ * also need to repeat the calls to ::use_state() along with the discovery methods
+ * whenever the engine restarts (with a session loaded).
+ *
+ * THIS IS ACTUALLY MORE TRICKY THAN IT LOOKS, because port names for the same
+ * hardware may change across engine starts (different engine, or other
+ * things). We sort of just want to do "reestablish" connections and nothing more,
+ * but that may not work.
+ */
 
 
 #ifdef HAVE_USB
