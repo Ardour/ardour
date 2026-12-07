@@ -4772,24 +4772,35 @@ TriggerBox::stop_all_quantized ()
 void
 TriggerBox::bang_trigger_at (Triggers::size_type row, float velocity)
 {
-	TriggerPtr t = trigger(row);
-	if (t && t->playable()) {
+	TriggerPtr t = trigger (row);
+	if (t && t->playable ()) {
 		t->bang (velocity);
+	} else if (t && record_enabled ()) {
+		/* match GUI behavior: an empty slot on a rec-enabled track arms/disarms recording */
+		if (t->armed ()) {
+			t->disarm ();
+		} else {
+			t->arm ();
+		}
 	} else {
 		/* by convention, an empty slot is effectively a STOP button */
-		stop_all_quantized();
+		stop_all_quantized ();
 	}
 }
 
 void
 TriggerBox::unbang_trigger_at (Triggers::size_type row)
 {
-	TriggerPtr t = trigger(row);
-	if (t && t->playable()) {
-		t->unbang();
+	TriggerPtr t = trigger (row);
+	if (t && t->playable ()) {
+		t->unbang ();
+	} else if (t && record_enabled ()) {
+		/* releasing a pad used to arm an empty slot must not stop playback */
 	} else {
 		/* you shouldn't be able to unbang an empty slot; but if this somehow happens we'll just treat it as a */
-		stop_all_quantized();
+		stop_all_quantized ();
+	}
+}
 
 void
 TriggerBox::toggle_arm_trigger_at (Triggers::size_type row)
@@ -5415,11 +5426,41 @@ TriggerBox::run_cycle (BufferSet& bufs, samplepos_t start_sample, samplepos_t en
 			uint32_t n = *(rwv.buf[0]);
 			nxt = trigger (n);
 
-			/* if user triggered same clip, that will have been handled as
-			 * it processed bang requests. Nothing to do here otherwise.
+			/* if user triggered same clip, that will usually have been
+			 * handled as it processed bang requests. However, the current
+			 * slot can also end up in the queue (e.g. ::captured() queues
+			 * a slot that was re-recorded while playing). Such an entry
+			 * must not stay at the head of the queue, otherwise it blocks
+			 * every other queued slot until the queue is reset by a
+			 * transport stop.
 			 */
 
-			if (nxt != _currently_playing) {
+			if (nxt == _currently_playing) {
+
+				switch (_currently_playing->state()) {
+				case Trigger::Stopped:
+					/* (re)start it, e.g. with newly captured data */
+					explicit_queue.increment_read_idx (1); /* consume the entry we peeked at */
+					maybe_swap_pending (n);
+					nxt = trigger (n);
+					nxt->startup (bufs, dest_offset);
+					DEBUG_TRACE (DEBUG::Triggers, string_compose ("%1 restarted from explicit queue\n", nxt->index()));
+					_currently_playing = nxt;
+					send_property_change (Properties::currently_playing);
+					break;
+				case Trigger::WaitingToStop:
+				case Trigger::WaitingToSwitch:
+				case Trigger::Stopping:
+					/* wait for it to stop, then restart it */
+					break;
+				default:
+					/* already (re)starting or running: the entry is redundant */
+					explicit_queue.increment_read_idx (1); /* consume the entry we peeked at */
+					DEBUG_TRACE (DEBUG::Triggers, string_compose ("%1 dropped redundant explicit queue entry\n", nxt->index()));
+					break;
+				}
+
+			} else {
 
 				/* user has triggered a different slot than the currently waiting-to-play or playing slot */
 
