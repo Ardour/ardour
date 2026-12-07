@@ -378,6 +378,7 @@ TriggerPage::set_session (Session* s)
 	Editor::instance ().get_selection ().TriggersChanged.connect (sigc::mem_fun (*this, &TriggerPage::selection_changed));
 	Trigger::TriggerArmChanged.connect (*this, invalidator (*this), std::bind (&TriggerPage::trigger_arm_changed, this, _1), gui_context());
 	TriggerBox::RegionCaptured.connect (*this, invalidator (*this), std::bind (&TriggerPage::region_captured, this, _1), gui_context());
+	TriggerBox::TriggerBoxPropertyChange.connect (*this, invalidator (*this), std::bind (&TriggerPage::box_property_changed, this, _1, _2), gui_context());
 
 	initial_track_display ();
 
@@ -544,6 +545,47 @@ TriggerPage::trigger_arm_changed (Trigger const * trigger)
 			break;
 		}
 	}
+}
+
+void
+TriggerPage::box_property_changed (PBD::PropertyChange const & pc, int order)
+{
+	if (!pc.contains (Properties::currently_playing)) {
+		return;
+	}
+
+	/* Only follow the playing slot when the user is already looking at
+	 * a slot of this triggerbox; never steal the editor from another track.
+	 */
+
+	Selection& selection (Editor::instance ().get_selection ());
+
+	if (selection.triggers.empty ()) {
+		return;
+	}
+
+	TriggerReference ref = selection.triggers.front()->trigger_reference ();
+	std::shared_ptr<TriggerBox> box = ref.box ();
+
+	if (!box || box->order () != order) {
+		return;
+	}
+
+	/* while recording, trigger_arm_changed() and region_captured() drive the display */
+
+	if (box->armed ()) {
+		return;
+	}
+
+	TriggerPtr playing = box->currently_playing ();
+
+	if (!playing || playing->index () == ref.slot ()) {
+		return;
+	}
+
+	/* select the playing slot; selection_changed() updates the editors */
+
+	trigger_arm_changed (playing.get ());
 }
 
 void

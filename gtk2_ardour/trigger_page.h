@@ -103,6 +103,7 @@ private:
 	void                      selection_changed ();
 	void                      trigger_arm_changed (ARDOUR::Trigger const *);
 	void                      region_captured (ARDOUR::Trigger const *);
+	void                      box_property_changed (PBD::PropertyChange const &, int);
 	PBD::ScopedConnectionList editor_connections;
 
 	gint start_updating ();
