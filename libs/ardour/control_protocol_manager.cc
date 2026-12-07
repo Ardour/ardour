@@ -695,10 +695,9 @@ ControlProtocolManager::discover_control_protocols ()
 
 
 #ifdef __APPLE__
-			/* don't load OS X shared objects that are just symlinks to the real thing.
-			 */
+			/* don't load OS X shared objects that are just symlinks to the real thing.  */
 
-			if (path.find (".dylib") && Glib::file_test (module_path, Glib::FILE_TEST_IS_SYMLINK)) {
+			if (module_path.find (".dylib") && Glib::file_test (module_path, Glib::FILE_TEST_IS_SYMLINK)) {
 				return 0;
 			}
 #endif
