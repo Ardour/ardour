@@ -3281,9 +3281,7 @@ These settings will only take effect after %1 is restarted.\n\
 	add_option (_("Appearance/Quirks"), bo);
 #endif
 
-#if (!defined USE_CAIRO_IMAGE_SURFACE || defined CAIRO_SUPPORTS_FORCE_BUGGY_GRADIENTS_ENVIRONMENT_VARIABLE || defined __APPLE__)
 	add_option (_("Appearance/Quirks"), new OptionEditorHeading (_("Graphics Acceleration")));
-#endif
 
 #ifdef __APPLE__
 	BoolOption* bco = new BoolOption (
@@ -3295,21 +3293,35 @@ These settings will only take effect after %1 is restarted.\n\
 
 	Gtkmm2ext::UI::instance()->set_tip (bco->tip_widget(), string_compose (_("When enabled, macOS is in charge of what areas of the GUI are redrawn.\nWhen disabled, %1 manages this by itself"), PROGRAM_NAME));
 	add_option (_("Appearance/Quirks"), bco);
+	add_option (_("Appearance/Quirks"), new OptionEditorBlank ());
 #endif
 
-	add_option (_("Appearance/Quirks"), new OptionEditorBlank ());
+	bo = new BoolOption (
+		"cairo-intermediate-surface",
+		_("Group rendering of canvas (requires restart)"),
+		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_cairo_intermediate_surface),
+		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_cairo_intermediate_surface)
+		);
+
+	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(), string_compose (
+#ifdef __APPLE__
+				_("Redirect canvas image compositing to an intermediate surface. This can improve rendering performance at the expense of Retina resoultion.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
+#else
+				_("Redirect canvas image compositing to an intermediate surface. This can improve rendering performance.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
+#endif
+	add_option (_("Appearance/Quirks"), bo);
 
 #ifndef USE_CAIRO_IMAGE_SURFACE
-	_cairo_image_surface = new BoolOption (
+	bo = new BoolOption (
 		"cairo-image-surface",
-		_("Use intermediate image-surface to render canvas (requires restart)"),
+		_("Use image-surface to render canvas (requires restart)"),
 		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_cairo_image_surface),
 		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_cairo_image_surface)
 		);
 
-	Gtkmm2ext::UI::instance()->set_tip (_cairo_image_surface->tip_widget(), string_compose (
+	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(), string_compose (
 				_("Render large parts of the application user-interface in software, instead of using 2D-graphics acceleration.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
-	add_option (_("Appearance/Quirks"), _cairo_image_surface);
+	add_option (_("Appearance/Quirks"), bo);
 #endif
 
 #ifdef CAIRO_SUPPORTS_FORCE_BUGGY_GRADIENTS_ENVIRONMENT_VARIABLE
