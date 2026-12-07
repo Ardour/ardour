@@ -3134,6 +3134,26 @@ ARDOUR_UI::trigger_slot (int c, int r)
 }
 
 void
+ARDOUR_UI::toggle_rec_slot (int c, int r)
+{
+	if (!_basic_ui) {
+		return;
+	}
+
+	_basic_ui->toggle_arm_trigger_at (c, r);
+}
+
+void
+ARDOUR_UI::toggle_rec_cues (int c)
+{
+	if (!_basic_ui) {
+		return;
+	}
+
+	_basic_ui->toggle_rec_enable_triggerbox_at (c);
+}
+
+void
 ARDOUR_UI::trigger_cue_row (int r)
 {
 	if (!_basic_ui) {
