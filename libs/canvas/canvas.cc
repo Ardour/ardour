@@ -58,11 +58,7 @@ Canvas::Canvas ()
 	, _last_render_start_timestamp(0)
 	, _use_intermediate_surface (false)
 {
-#ifdef __APPLE__
-	_use_intermediate_surface = true;
-#else
 	_use_intermediate_surface = NULL != g_getenv("ARDOUR_INTERMEDIATE_SURFACE");
-#endif
 
 	if (g_getenv ("ARDOUR_ITEM_CAIRO_SAVE_RESTORE")) {
 		item_save_restore = true;
