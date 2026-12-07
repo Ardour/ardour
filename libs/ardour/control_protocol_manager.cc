@@ -698,7 +698,7 @@ ControlProtocolManager::discover_control_protocols ()
 			/* don't load OS X shared objects that are just symlinks to the real thing.  */
 
 			if (module_path.find (".dylib") && Glib::file_test (module_path, Glib::FILE_TEST_IS_SYMLINK)) {
-				return 0;
+				continue;
 			}
 #endif
 
