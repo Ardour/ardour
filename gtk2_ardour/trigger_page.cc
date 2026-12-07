@@ -1036,8 +1036,14 @@ TriggerPage::register_actions ()
 			const std::string display_name = string_compose (_("Trigger Slot %1/%2"), c, cue_marker_name (n));
 
 			ActionManager::register_action (trigger_actions, action_name.c_str (), display_name.c_str (), sigc::bind (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::trigger_slot), c, n));
+
+			const std::string rec_action_name  = string_compose ("toggle-rec-slot-%1-%2", c, n);
+			const std::string rec_display_name = string_compose (_("Record Slot %1/%2"), c, cue_marker_name (n));
+
+			ActionManager::register_action (trigger_actions, rec_action_name.c_str (), rec_display_name.c_str (), sigc::bind (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::toggle_rec_slot), c, n));
 		}
 
+		ActionManager::register_action (trigger_actions, string_compose ("rec-enable-cues-%1", c).c_str(), string_compose (_("Record Enable Cues %1"), c).c_str(), sigc::bind (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::toggle_rec_cues), c));
 		ActionManager::register_action (trigger_actions, string_compose ("stop-cues-%1-now", c).c_str(), string_compose (_("Stop Cues %1"), c).c_str(), sigc::bind (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::stop_cues), c, true));
 		ActionManager::register_action (trigger_actions, string_compose ("stop-cues-%1-soon", c).c_str(), string_compose (_("Stop Cues %1"), c).c_str(), sigc::bind (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::stop_cues), c, false));
 	}
