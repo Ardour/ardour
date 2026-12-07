@@ -225,6 +225,7 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	bool zoom_in_allocate;
 
 	void set_recording_length (Temporal::BBT_Offset bars);
+	Temporal::BBT_Offset _recording_length;
 
 	bool rec_button_press (GdkEventButton*);
 	virtual void rec_enable_change ();

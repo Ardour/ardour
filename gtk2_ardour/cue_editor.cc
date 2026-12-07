@@ -56,6 +56,7 @@ CueEditor::CueEditor (std::string const & name, bool with_transport)
 	, length_label (_("Record:"))
 	, solo_button (S_("Solo|S"))
 	, zoom_in_allocate (false)
+	, _recording_length (1, 0, 0)
 	, timebar_height (std::max (13., ceil (17. * UIConfiguration::instance().get_ui_scale())))
 	, n_timebars (0)
 	, data_capture_duration (0)
@@ -193,6 +194,7 @@ CueEditor::initialize_region_ui_settings (RegionUISettings& rus)
 	rus.mouse_mode = current_mouse_mode();
 	rus.x_origin = _leftmost_sample;
 	rus.snap_mode = snap_mode ();
+	rus.recording_length = _recording_length;
 
 	/* If we're inside an ArdourWindow, get it's geometry */
 	Gtk::Widget* toplevel = contents().get_toplevel ();
@@ -786,6 +788,8 @@ CueEditor::set_recording_length (Temporal::BBT_Offset dur)
 	if (ref.trigger()) {
 		ref.trigger()->set_capture_duration (dur);
 	}
+
+	_recording_length = dur;
 }
 
 void
@@ -1395,6 +1399,7 @@ CueEditor::set_trigger (TriggerReference& tref)
 	trigger->PropertyChanged.connect (trigger_connections, invalidator (*this), std::bind (&CueEditor::trigger_prop_change, this, _1), gui_context());
 	trigger->ArmChanged.connect (trigger_connections, invalidator (*this), std::bind (&CueEditor::trigger_arm_change, this), gui_context());
 	BBT_Offset dur (trigger->capture_duration());
+	_recording_length = dur;
 	if (dur != Temporal::BBT_Offset()) {
 		const std::vector<int> b ({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 20, 24, 32 });
 		int n = 1;
