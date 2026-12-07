@@ -118,7 +118,7 @@ UI_CONFIG_VARIABLE (bool, show_secondary_clock, "show-secondary-clock", true)
 UI_CONFIG_VARIABLE (double, waveform_clip_level, "waveform-clip-level", -0.0933967) /* units of dB */
 UI_CONFIG_VARIABLE (bool, buggy_gradients, "buggy-gradients", false)
 UI_CONFIG_VARIABLE (bool, cairo_image_surface, "cairo-image-surface", false)
-#ifdef APPLE
+#ifdef __APPLE__
 UI_CONFIG_VARIABLE (bool, cairo_intermediate_surface, "cairo-intermediate-surface", true)
 #else
 UI_CONFIG_VARIABLE (bool, cairo_intermediate_surface, "cairo-intermediate-surface", false)
