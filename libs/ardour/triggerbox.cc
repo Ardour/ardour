@@ -3851,7 +3851,7 @@ TriggerBox::disarm ()
 }
 
 void
-TriggerBox::finish_recording ()
+TriggerBox::finish_recording (bool stay_rec_enabled)
 {
 	SlotArmInfo* ai = _arm_info.load();
 	assert (ai);
@@ -3862,9 +3862,13 @@ TriggerBox::finish_recording ()
 	ai->slot->captured (*ai);
 	_arm_info = nullptr;
 
-	/* XXX this should likely be dependent on what the post-record action is */
+	/* When a capture completes normally, keep the box record-enabled so
+	 * that further (empty) slots can be armed right away (live-looping
+	 * workflow). When recording is interrupted by a transport stop, the
+	 * caller asks us to disable recording.
+	 */
 
-	_record_state = Disabled;
+	_record_state = stay_rec_enabled ? Enabled : Disabled;
 	RecEnableChanged (); /* EMIT SIGNAL */
 }
 
@@ -3920,7 +3924,7 @@ TriggerBox::maybe_capture (BufferSet& bufs, samplepos_t start_sample, samplepos_
 	if (speed <= 0.) {
 		if (_record_state == Recording) {
 			/* We stopped the transport, so just stop immediately (no quantization) */
-			finish_recording ();
+			finish_recording (false);
 		}
 		/* we stopped or reversed, but were not recording. Nothing to do here */
 		return;

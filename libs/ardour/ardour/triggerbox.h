@@ -1026,7 +1026,7 @@ class LIBARDOUR_API TriggerBox : public Processor, public std::enable_shared_fro
 	/* return start time for capture; only valid if is_set is true upon return */
 	Temporal::Beats start_time (bool& is_set) const;
 
-	void finish_recording ();
+	void finish_recording (bool stay_rec_enabled = true);
 
   private:
 	struct Requests {
