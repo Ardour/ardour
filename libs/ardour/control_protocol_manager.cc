@@ -148,6 +148,40 @@ PBD::Signal<void (StripableNotificationListPtr)> ControlProtocolManager::Stripab
  * but that may not work.
  */
 
+std::ostream&
+operator<< (std::ostream& ostr, CPDeviceIdentifier const & cpid)
+{
+	return ostr << cpid.to_string();
+}
+
+std::string
+CPDeviceIdentifier::to_string() const {
+	return device_name + " by " + manufacturer + " using " + protocol_name;
+}
+
+XMLNode&
+CPDeviceIdentifier::get_state () const
+{
+	XMLNode* root = new XMLNode ("CPDevice");
+	root->set_property (X_("protocol-name"), protocol_name);
+	root->set_property (X_("manufacturer"), manufacturer);
+	root->set_property (X_("device-name"), device_name);
+	return *root;
+}
+
+int
+CPDeviceIdentifier::set_state (XMLNode const &node, int /* version */)
+{
+	node.get_property (X_("protocol-name"), protocol_name);
+	node.get_property (X_("manufacturer"), manufacturer);
+	node.get_property (X_("device-name"), device_name);
+	return 0;
+}
+
+CPDeviceIdentifier::CPDeviceIdentifier (XMLNode const & node)
+{
+	set_state (node, 0);
+}
 
 #ifdef HAVE_USB
 static int
