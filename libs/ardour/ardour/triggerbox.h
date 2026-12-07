@@ -913,6 +913,7 @@ class LIBARDOUR_API TriggerBox : public Processor, public std::enable_shared_fro
 
 	void bang_trigger_at (Triggers::size_type row, float velocity = 1.0f);
 	void unbang_trigger_at (Triggers::size_type row);
+	void toggle_arm_trigger_at (Triggers::size_type row);
 
 	void add_trigger (TriggerPtr);
 

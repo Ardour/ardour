@@ -4790,6 +4790,18 @@ TriggerBox::unbang_trigger_at (Triggers::size_type row)
 	} else {
 		/* you shouldn't be able to unbang an empty slot; but if this somehow happens we'll just treat it as a */
 		stop_all_quantized();
+
+void
+TriggerBox::toggle_arm_trigger_at (Triggers::size_type row)
+{
+	TriggerPtr t = trigger (row);
+	if (!t) {
+		return;
+	}
+	if (t->armed ()) {
+		t->disarm ();
+	} else {
+		t->arm ();
 	}
 }
 
