@@ -53,7 +53,7 @@ delete_faderport_midi_protocol (ControlProtocol* cp)
 static std::vector<CPDeviceIdentifier>
 enumerate_faderport_midi_protocol ()
 {
-	return {CPDeviceIdentifier ("PreSonus FaderPort", "Presonus", "FaderPort")};
+	return {CPDeviceIdentifier ("PreSonus FaderPort", "PreSonus", "FaderPort")};
 }
 
 static ControlProtocolDescriptor faderport_midi_descriptor = {
