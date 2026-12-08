@@ -160,6 +160,8 @@ private:
 	void assign_soloed_to_master (uint32_t which);
 	void assign_some_to_master (uint32_t which, ARDOUR::RouteList, std::string vcaname = "");
 
+	void folderize_selection ();
+
 	ARDOUR::RouteList get_soloed ();
 	ARDOUR::RouteList get_rec_enabled ();
 

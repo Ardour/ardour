@@ -538,8 +538,30 @@ GroupTabs::get_menu (std::shared_ptr<RouteGroup> g, bool in_tab_area)
 	items.push_back (SeparatorElem());
 	items.push_back (MenuElem (_("Enable All Groups"), sigc::mem_fun(*this, &GroupTabs::activate_all)));
 	items.push_back (MenuElem (_("Disable All Groups"), sigc::mem_fun(*this, &GroupTabs::disable_all)));
-
+	items.push_back (SeparatorElem());
+	items.push_back (MenuElem (_("Create Folder from Selection"), sigc::mem_fun (*this, &GroupTabs::folderize_selection)));
 	return _menu;
+}
+
+void
+GroupTabs::folderize_selection ()
+{
+	RouteList rl (selected_routes());
+
+	if (rl.empty()) {
+		return;
+	}
+
+	std::shared_ptr<RouteGroup> g (_session->new_route_group ("folderish"));
+	_session->add_route_group (g);
+
+	for (auto & r : rl) {
+		g->add (r);
+	}
+
+	g->make_subgroup (false, PreFader); /* 2nd argument is ignored because the first is false */
+
+	_session->folderize (g);
 }
 
 void
