@@ -37,6 +37,7 @@ namespace ARDOUR {
 
 class Editor;
 class RouteGroupDialog;
+class FolderSetupDialog;
 
 /** Parent class for tabs which represent route groups as colored tabs;
  *  Currently used on the left-hand side of the editor and at the top of the mixer.
@@ -161,6 +162,7 @@ private:
 	void assign_some_to_master (uint32_t which, ARDOUR::RouteList, std::string vcaname = "");
 
 	void folderize_selection ();
+	void folder_setup_dialog_finished (int r, FolderSetupDialog* d, ARDOUR::RouteList rl);
 
 	ARDOUR::RouteList get_soloed ();
 	ARDOUR::RouteList get_rec_enabled ();
