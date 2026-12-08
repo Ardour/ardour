@@ -845,6 +845,7 @@ public:
 
 	void add_routes (RouteList&, bool input_auto_connect, bool output_auto_connect, PresentationInfo::order_t);
 	void add_folders (FolderList&);
+	FolderList get_folders () const;
 
 	void resort_routes ();
 
