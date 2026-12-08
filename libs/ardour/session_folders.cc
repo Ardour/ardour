@@ -159,3 +159,10 @@ void
 Session::unfolderize (std::shared_ptr<Folder> folder)
 {
 }
+
+FolderList
+Session::get_folders() const
+{
+	PBD::RWLock::ReaderLock rl (_folder_lock);
+	return _folders;
+}
