@@ -31,6 +31,7 @@
 
 #include "gtkmm2ext/doi.h"
 
+#include "folder_dialog.h"
 #include "gui_thread.h"
 #include "route_group_dialog.h"
 #include "group_tabs.h"
@@ -552,7 +553,29 @@ GroupTabs::folderize_selection ()
 		return;
 	}
 
-	std::shared_ptr<RouteGroup> g (_session->new_route_group ("folderish"));
+	/* Go get a name (later other stuff too)
+	 */
+
+	FolderSetupDialog* fsd = new FolderSetupDialog (*_session);
+	fsd->signal_response().connect (sigc::bind (sigc::mem_fun (*this, &GroupTabs::folder_setup_dialog_finished), fsd, rl));
+	fsd->present ();
+}
+
+void
+GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, RouteList rl)
+{
+	std::cerr << "response was " << r << std::endl;
+
+	if (r != RESPONSE_OK) {
+		delete_when_idle (d);
+		return;
+	}
+
+	if (!d->name_check ()) {
+		return;
+	}
+
+	std::shared_ptr<RouteGroup> g (_session->new_route_group (d->name()));
 	_session->add_route_group (g);
 
 	for (auto & r : rl) {
@@ -562,6 +585,8 @@ GroupTabs::folderize_selection ()
 	g->make_subgroup (false, PreFader); /* 2nd argument is ignored because the first is false */
 
 	_session->folderize (g);
+
+	delete_when_idle (d);
 }
 
 void
