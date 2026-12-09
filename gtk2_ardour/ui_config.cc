@@ -238,6 +238,9 @@ UIConfiguration::pre_gui_init ()
 		g_setenv ("ARDOUR_IMAGE_SURFACE", "1", 1);
 	}
 #endif
+	if (get_cairo_intermediate_surface()) {
+		g_setenv ("ARDOUR_INTERMEDIATE_SURFACE", "1", 1); // group canvas rendering
+	}
 	return 0;
 }
 

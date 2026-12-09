@@ -36,32 +36,36 @@ ControlSurfacesTest::instantiateAndTeardownTest ()
 	_session->new_audio_track (1, 2, NULL, 1, "Test", PresentationInfo::max_order, Normal);
 
 	ControlProtocolManager& m = ControlProtocolManager::instance ();
-	for (auto const& i : m.control_protocol_infos ()) {
+
+	/* may already be active because of user preferences */
+	m.drop_protocols ();
+
+	for (auto const& cpi : m.control_protocol_infos ()) {
 #if 1
 		/* Push2 needs libcanvas -- which needs pango, which needs a screen
 		 * IA__gdk_pango_context_get_for_screen: assertion 'GDK_IS_SCREEN (screen)' failed
 		 */
-		if (!strcmp (i->descriptor->id, "uri://ardour.org/surfaces/push2:0")) {
+		if (!strcmp (cpi->descriptor->id, "uri://ardour.org/surfaces/push2:0")) {
 			continue;
 		}
 #endif
 		// The WebSockets control surface replaces the global event loop, causing
 		// crashes in later tests once it is deactivates. Until that is fixed, skip
 		// it.
-		if (!strcmp (i->descriptor->id, "uri://ardour.org/surfaces/ardour_websockets:0")) {
+		if (!strcmp (cpi->descriptor->id, "uri://ardour.org/surfaces/ardour_websockets:0")) {
 			continue;
 		}
 
-		std::cout << "ControlSurfacesTest: " << i->name << "\n";
-		if (i->protocol && i->protocol->active()) {
-			/* may already be active because of user preferences */
-			m.deactivate (*i);
-		}
+		CPPUNIT_ASSERT (cpi->active_devices().empty());
+		std::vector<CPDeviceIdentifier> devices = cpi->descriptor->enumerate ();
+		CPPUNIT_ASSERT (!devices.empty());
 
-		m.activate (*i, {});
-		m.activate (*i, {}); // should be a NO-OP, prints a warning
+		CPDeviceIdentifier device (devices.front());
 
-		m.deactivate (*i);
-		m.deactivate (*i); // should be a NO-OP
+		m.user_activate (device);
+		m.user_activate (device); // should be a NO-OP, prints a warning
+
+		m.user_deactivate (device);
+		m.user_deactivate (device); // should be a NO-OP
 	}
 }

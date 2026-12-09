@@ -289,6 +289,7 @@ CLASSKEYS(ARDOUR::ChanMapping);
 CLASSKEYS(ARDOUR::ControlProtocolInfo);
 CLASSKEYS(ARDOUR::ControlProtocolManager);
 CLASSKEYS(ARDOUR::CoreSelection);
+CLASSKEYS(ARDOUR::CPDeviceIdentifier);
 CLASSKEYS(ARDOUR::DSP::DspShm);
 CLASSKEYS(ARDOUR::DataType);
 CLASSKEYS(ARDOUR::FluidSynth);
@@ -337,6 +338,7 @@ CLASSKEYS(Evoral::ControlEvent);
 CLASSKEYS(std::list<Evoral::ControlEvent*>);
 CLASSKEYS(std::list<ARDOUR::TimelineRange>);
 CLASSKEYS(std::list<ARDOUR::ControlProtocolInfo>);
+CLASSKEYS(std::list<ARDOUR::CPDeviceIdentifier>);
 
 CLASSKEYS(std::vector<Evoral::Parameter>);
 CLASSKEYS(std::vector<ARDOUR::Plugin::PresetRecord>);
@@ -2313,6 +2315,12 @@ LuaBindings::common (lua_State* L)
 		.beginConstStdList <std::shared_ptr<Route> > ("RouteList")
 		.endClass ()
 
+		.beginStdList <ControlProtocolInfo*> ("CPIList")
+		.endClass ()
+
+		.beginStdList <CPDeviceIdentifier> ("CPDList")
+		.endClass ()
+
 		// StripableList == std::list<std::shared_ptr<Stripable> >
 		.beginConstStdList <std::shared_ptr<Stripable> > ("StripableList")
 		.endClass ()
@@ -3129,11 +3137,16 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("n_vcas", &VCAManager::n_vcas)
 		.endClass()
 
+		.beginClass <CPDeviceIdentifier> ("CPDeviceIdentifier")
+		.addData ("protocol_name", &CPDeviceIdentifier::protocol_name)
+		.addData ("manufacturer", &CPDeviceIdentifier::manufacturer)
+		.addData ("device_name", &CPDeviceIdentifier::device_name)
+		.endClass()
 
 		.beginClass <ControlProtocolInfo> ("ControlProtocolInfo")
 		.addData ("name", &ControlProtocolInfo::name)
 		.addFunction ("active", &ControlProtocolInfo::active)
-		.addFunction ("enumerate_device_models", &ControlProtocolInfo::enumerate_device_models)
+		.addFunction ("is_active", &ControlProtocolInfo::is_active)
 		.endClass()
 
 		.beginConstStdList <ControlProtocolInfo*> ("ControlProtocolInfoList")
@@ -3141,9 +3154,13 @@ LuaBindings::common (lua_State* L)
 
 		.beginClass <ControlProtocolManager> ("ControlProtocolManager")
 		.addStaticFunction ("manager", &ControlProtocolManager::instance)
+		.addFunction ("devices", &ControlProtocolManager::devices)
 		.addFunction ("control_protocol_infos", &ControlProtocolManager::control_protocol_infos)
-		.addFunction ("activate", &ControlProtocolManager::activate)
-		.addFunction ("deactivate", &ControlProtocolManager::deactivate)
+		.addFunction ("cpi_by_name", &ControlProtocolManager::cpi_by_name)
+		.addFunction ("activate", &ControlProtocolManager::user_activate)
+		.addFunction ("deactivate", &ControlProtocolManager::user_deactivate)
+		.addFunction ("auto_activate", &ControlProtocolManager::auto_activate)
+		.addFunction ("auto_deactivate", &ControlProtocolManager::auto_deactivate)
 		.endClass()
 
 

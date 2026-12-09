@@ -39,7 +39,11 @@
 #include "ardour/meter.h"
 #include "ardour/amp.h"
 #include "ardour/selection.h"
+
 #include "control_protocol/control_protocol.h"
+#include "control_protocol/types_convert.h"
+
+#include "pbd/i18n.h"
 
 using namespace ARDOUR;
 using namespace std;
@@ -66,12 +70,11 @@ StripableNotificationList ControlProtocol::_last_selected;
 PBD::ScopedConnection ControlProtocol::selection_connection;
 bool ControlProtocol::selection_connected = false;
 
-const std::string ControlProtocol::state_node_name ("Protocol");
-
-ControlProtocol::ControlProtocol (Session& s, string str)
+const std::string ControlProtocol::state_node_name (X_("Protocol"));
+ControlProtocol::ControlProtocol (Session& s, CPDeviceIdentifier const & di)
 	: BasicUI (s)
 	, surface_callback (nullptr)
-	, _name (str)
+	, cpdi (di)
 	, glib_event_callback (std::bind (&ControlProtocol::event_loop_precall, this))
 	, _active (false)
 {
@@ -102,6 +105,7 @@ ControlProtocol::install_precall_handler (Glib::RefPtr<Glib::MainContext> contex
 int
 ControlProtocol::set_active (bool yn)
 {
+	std::cerr << "CP " << cpdi << " set_active = " << yn << std::endl;
 	_active = yn;
 	return 0;
 }
@@ -341,10 +345,11 @@ XMLNode&
 ControlProtocol::get_state () const
 {
 	XMLNode* node = new XMLNode (state_node_name);
-
+#if 0
 	node->set_property ("name", _name);
+	node->set_property ("device-name", _device_name);
 	node->set_property ("feedback", get_feedback());
-
+#endif
 	return *node;
 }
 

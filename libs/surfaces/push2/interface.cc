@@ -30,19 +30,19 @@ using namespace PBD;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_push2 (Session* s, std::string const & config)
+new_push2 (Session* s, CPDeviceIdentifier const & cpdi)
 {
-	Push2 * p2 = 0;
+	Push2 * p2 = nullptr;
 
 	try {
-		p2 = new Push2 (*s);
+		p2 = new Push2 (*s, cpdi);
 		/* do not set active here - wait for set_state() */
 	}
 
 	catch (std::exception & e) {
 		error << "Error instantiating Push2 support: " << e.what() << endmsg;
 		delete p2;
-		p2 = 0;
+		p2 = nullptr;
 	}
 
 	return p2;
@@ -68,10 +68,10 @@ probe_push2_midi_protocol ()
 	return Push2::probe (i, o);
 }
 
-static std::map<std::string, std::vector<std::string>>
+static std::vector<CPDeviceIdentifier>
 enumerate_push2 ()
 {
-	return {{"Ableton", {"Push 2"}}};
+	return {CPDeviceIdentifier ("Ableton Push 2", "Ableton", "Push 2")};
 }
 
 static ControlProtocolDescriptor push2_descriptor = {
@@ -84,6 +84,7 @@ static ControlProtocolDescriptor push2_descriptor = {
 	/* initialize */ new_push2,
 	/* destroy    */ delete_push2,
 	/* enumerate  */ enumerate_push2,
+	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &push2_descriptor; }

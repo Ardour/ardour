@@ -60,7 +60,9 @@ public:
 
 class GenericMidiControlProtocol : public ARDOUR::ControlProtocol, public AbstractUI<GenericMIDIRequest> {
 public:
-	GenericMidiControlProtocol (ARDOUR::Session&, std::string const & config);
+	static void init();
+
+	GenericMidiControlProtocol (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const & cpdi);
 	virtual ~GenericMidiControlProtocol();
 
 	void do_request (GenericMIDIRequest*);
@@ -93,7 +95,8 @@ public:
 	void* get_gui () const;
 	void  tear_down_gui ();
 
-	static std::map<std::string, std::vector<std::string>> enumerate ();
+	static std::vector<ARDOUR::CPDeviceIdentifier> enumerate ();
+	static std::vector<ARDOUR::CPDeviceIdentifier> detected ();
 	int load_bindings (const std::string&);
 	void drop_bindings ();
 	void drop_all ();
@@ -103,12 +106,17 @@ public:
 	std::string current_binding() const { return _current_binding; }
 
 	struct MapInfo {
-	    std::string name;
-	    std::string path;
+		std::string name;
+		std::string path;
+		std::string manufacturer;
+		std::string sending_port_regex;
+		std::string receiving_port_regex;
 	};
 
-	std::list<MapInfo> map_info;
-	void reload_maps ();
+	static std::list<MapInfo> map_info;
+	static void reload_maps ();
+
+	void maybe_auto_connect ();
 
 	void set_current_bank (uint32_t);
 	void next_bank ();
@@ -193,7 +201,6 @@ private:
 	PBD::ScopedConnection _port_connection;
 
 	std::string _current_binding;
-	std::string _config;
 	uint32_t _bank_size;
 	uint32_t _current_bank;
 	/** true if this surface is motorised.  If it is, we assume
@@ -203,6 +210,8 @@ private:
 	*/
 	bool _motorised;
 	int _threshold;
+	std::string _device_receiving_port_regex;
+	std::string _device_sending_port_regex;
 
 	mutable void *gui;
 	void build_gui ();
