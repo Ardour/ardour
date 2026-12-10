@@ -20,6 +20,10 @@
 
 #include "pbd/memento_command.h"
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "ardour/debug.h"
 #include "ardour/profile.h"
 #include "ardour/session.h"

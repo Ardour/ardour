@@ -25,6 +25,10 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#ifdef COMPILER_MSVC
+#define NOMINMAX
+#endif
+
 #include "ardour/session.h"
 
 #include "ardour_websockets.h"
@@ -34,8 +38,8 @@ using namespace ArdourSurface;
 
 #include "pbd/abstract_ui.inc.cc" // instantiate template
 
-ArdourWebsockets::ArdourWebsockets (Session& s)
-    : ControlProtocol (s, X_ (surface_name))
+ArdourWebsockets::ArdourWebsockets (Session& s, CPDeviceIdentifier const & cpdi)
+    : ControlProtocol (s, cpdi)
     , AbstractUI<ArdourWebsocketsUIRequest> (name ())
     , _mixer (*this)
     , _transport (*this)

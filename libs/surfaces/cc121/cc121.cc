@@ -71,8 +71,8 @@ using namespace std;
 
 #include "pbd/abstract_ui.inc.cc" // instantiate template
 
-CC121::CC121 (Session& s)
-	: ControlProtocol (s, _("Steinberg CC121"))
+CC121::CC121 (Session& s, CPDeviceIdentifier const & cpdi)
+	: ControlProtocol (s, cpdi)
 	, AbstractUI<CC121Request> (name())
 	, gui (0)
 	, connection_state (ConnectionState (0))
@@ -220,7 +220,7 @@ CC121::start_midi_handling ()
 	 * method, which will read the data, and invoke the parser.
 	 */
 
-	_input_port->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (this, &CC121::midi_input_handler), _input_port));
+	_input_port->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (*this, &CC121::midi_input_handler), _input_port));
 	_input_port->xthread().attach (main_loop()->get_context());
 }
 

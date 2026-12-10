@@ -126,6 +126,7 @@ public:
 	std::shared_ptr<AutomationControl> rec_safe_control() const { return _record_safe_control; }
 
 	int prep_record_enabled (bool);
+	bool recordable() const { return !is_transient(); }
 	bool can_be_record_enabled ();
 	bool can_be_record_safe ();
 
@@ -184,12 +185,16 @@ public:
 
 	void time_domain_changed ();
 
+	std::vector<std::string> capture_source_paths ();
+
 	PBD::Signal<void()> FreezeChange;
 	PBD::Signal<void()> PlaylistChanged;
 	PBD::Signal<void()> PlaylistAdded;
 	PBD::Signal<void()> SpeedChanged;
 	PBD::Signal<void()> AlignmentStyleChanged;
 	PBD::Signal<void()> ChanCountChanged;
+
+	PBD::Signal<void(samplepos_t, samplecnt_t)> RecordInfo;
 
 protected:
 	XMLNode& state (bool save_template) const;
@@ -242,6 +247,7 @@ protected:
 
 	void use_captured_audio_sources (SourceList&, CaptureInfos const &);
 	void use_captured_midi_sources (SourceList&, CaptureInfos const &);
+	void reorder_triggerbox_for_recording ();
 
 private:
 	void parameter_changed (std::string const & p);

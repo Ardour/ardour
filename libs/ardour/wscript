@@ -7,7 +7,7 @@ import os
 import re
 
 # default state file version for this build
-CURRENT_SESSION_FILE_VERSION = 7003
+CURRENT_SESSION_FILE_VERSION = 7004
 
 I18N_PACKAGE = 'ardour'
 
@@ -58,6 +58,7 @@ libardour_sources = [
         'debug.cc',
         'delayline.cc',
         'delivery.cc',
+        'demo_sessions.cc',
         'directory_names.cc',
         'disk_io.cc',
         'disk_reader.cc',
@@ -282,6 +283,7 @@ libardour_sources = [
         'velocity_control.cc',
         'video_tools_paths.cc',
         'vumeterdsp.cc',
+        'wallclock_transport.cc',
         'worker.cc',
         'zeroconf.cc'
 ]
@@ -291,7 +293,7 @@ def options(opt):
 
 def configure(conf):
     if conf.env['build_target'] == 'msvc':
-        conf.find_program('ml64', var='AS')
+        conf.find_program('clang', var='AS')
 
     conf.load('gas')
     # we don't use hard-coded micro versions with ardour, so hard code it to zero
@@ -405,7 +407,7 @@ def build(bld):
     obj.target       = 'ardour'
     obj.uselib       = ['GLIBMM','GTHREAD','AUBIO','SIGCPP','XML','UUID', 'LO', 'USB',
                         'SNDFILE','SAMPLERATE','LRDF','AUDIOUNITS', 'GIOMM', 'FFTW3F',
-                        'LILV','SERD','SORD',
+                        'LILV','SERD','SORD', 'SRATOM',
                         'OSX','BOOST','CURL','TAGLIB','VAMPSDK','VAMPHOSTSDK','RUBBERBAND']
     obj.use          = ['libpbd','libmidipp','libevoral',
                         'libaudiographer',
@@ -421,7 +423,8 @@ def build(bld):
     elif bld.env['build_target'] == 'mingw':
         obj.cxxflags += ['-Og']
     else: # MSVC
-        obj.defines +=  ['NOMINMAX', '_WINSOCKAPI_']
+        obj.defines +=  ['NOMINMAX']
+        obj.lib      =  ['OLE32']
 
     if bld.is_defined('USE_EXTERNAL_LIBS'):
         obj.uselib.extend(['VAMPSDK', 'LIBLTC', 'LIBFLUIDSYNTH'])
@@ -518,6 +521,12 @@ def build(bld):
                 avx_sources = [ 'sse_functions_avx.cc' ]
                 fma_sources = [ 'x86_functions_fma.cc' ]
                 avx512f_sources = [ 'x86_functions_avx512f.cc' ]
+        elif bld.env['build_target'] == 'msvc':
+            obj.source += [ 'sse_functions_xmm.cc' ]
+            obj.source += [ 'sse_functions_64bit_win.s',  'sse_avx_functions_64bit_win.s' ]
+            avx_sources = [ 'sse_functions_avx.cc' ]
+            fma_sources = [ 'x86_functions_fma.cc' ]
+            avx512f_sources = [ 'x86_functions_avx512f.cc' ]
         elif bld.env['build_target'] == 'aarch64':
             obj.source += ['aarch64_neon_functions.cc']
             obj.defines += [ 'ARM_NEON_SUPPORT' ]
@@ -592,6 +601,9 @@ def build(bld):
 
             obj.use += ['avx512f_functions' ]
             obj.defines += [ 'FPU_AVX512F_SUPPORT' ]
+
+    # chord definitions
+    bld.install_files (bld.env['DATADIR'], '../../share/chords.txt')
 
     # i18n
     if bld.is_defined('ENABLE_NLS'):

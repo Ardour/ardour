@@ -39,6 +39,11 @@
 #include <glibmm.h>
 #endif
 
+#ifdef COMPILER_MSVC
+#undef max
+#undef min
+#endif
+
 using namespace Steinberg;
 
 DEF_CLASS_IID (FUnknown)
@@ -202,7 +207,7 @@ public:
 			return kInvalidArgument;
 		}
 		PBD::Mutex::Lock lm (_lock);
-		guint id = g_timeout_add_full (G_PRIORITY_HIGH_IDLE, milliseconds, timeout, handler, NULL);
+		guint id = g_timeout_add_full (G_PRIORITY_DEFAULT_IDLE, milliseconds, timeout, handler, NULL);
 		_timer_handlers[id] = handler;
 #ifndef VST3_SCANNER_APP
 		DEBUG_TRACE (PBD::DEBUG::VST3Callbacks, string_compose ("IRunLoop::registerTimer: id = %1 int = %2 ms\n", id, milliseconds));
@@ -266,6 +271,19 @@ Steinberg::tchar_to_utf8 (Vst::TChar const* s)
 		return "";
 	}
 	std::string rv (utf8, len);
+	g_free (utf8);
+	return rv;
+}
+
+Glib::ustring
+Steinberg::tchar_to_ustring (Vst::TChar const* s)
+{
+	glong  len;
+	gchar* utf8 = g_utf16_to_utf8 ((const gunichar2*)s, -1, NULL, &len, NULL);
+	if (!utf8 || len == 0) {
+		return "";
+	}
+	Glib::ustring rv (utf8, len);
 	g_free (utf8);
 	return rv;
 }

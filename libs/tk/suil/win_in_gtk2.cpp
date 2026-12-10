@@ -47,6 +47,10 @@ struct _SuilWinWrapper {
 	const LV2UI_Idle_Interface* idle_iface;
 	guint                       idle_id;
 	guint                       idle_ms;
+
+	bool custom_size;
+	int  req_width;
+	int  req_height;
 };
 
 struct _SuilWinWrapperClass {
@@ -90,6 +94,29 @@ suil_win_size_allocate(GtkWidget* widget, GtkAllocation* allocation)
 		PostMessage((HWND)self->instance->ui_widget, WM_PAINT, 0, 0);
 	}
 }
+static void
+suil_win_size_request(GtkWidget* widget, GtkRequisition* requisition)
+{
+	SuilWinWrapper* const self = SUIL_WIN_WRAPPER(widget);
+	g_return_if_fail(self != NULL);
+
+	if (self->custom_size) {
+		requisition->width  = self->req_width;
+		requisition->height = self->req_height;
+	} else {
+		RECT wr;
+		if (GetClientRect((HWND)self->instance->ui_widget, &wr)) {
+			requisition->width  = wr.right - wr.left;
+			requisition->height = wr.bottom - wr.top;
+		} else if (GetWindowRect((HWND)self->instance->ui_widget, &wr)) {
+			requisition->width  = wr.right - wr.left;
+			requisition->height = wr.bottom - wr.top;
+		} else {
+			requisition->width  = 10;
+			requisition->height = 10;
+		}
+	}
+}
 
 static void
 suil_win_wrapper_class_init(SuilWinWrapperClass* klass)
@@ -98,16 +125,20 @@ suil_win_wrapper_class_init(SuilWinWrapperClass* klass)
 	GtkWidgetClass* const widget_class  = (GtkWidgetClass*)(klass);
 
 	widget_class->size_allocate = suil_win_size_allocate;
+	widget_class->size_request  = suil_win_size_request;
 	gobject_class->finalize     = suil_win_wrapper_finalize;
 }
 
 static void
 suil_win_wrapper_init(SuilWinWrapper* self)
 {
-	self->instance   = NULL;
-	self->flt_win    = NULL;
-	self->idle_iface = NULL;
-	self->idle_ms    = 1000 / 30;  // 30 Hz default
+	self->instance    = NULL;
+	self->flt_win     = NULL;
+	self->idle_iface  = NULL;
+	self->idle_ms     = 1000 / 30;  // 30 Hz default
+	self->custom_size = false;
+	self->req_width   = 0;
+	self->req_height  = 0;
 }
 
 static gboolean
@@ -121,7 +152,11 @@ suil_win_wrapper_idle(void* data)
 static int
 wrapper_resize(LV2UI_Feature_Handle handle, int width, int height)
 {
-	gtk_drawing_area_size(GTK_DRAWING_AREA(handle), width, height);
+	SuilWinWrapper* const wrap = SUIL_WIN_WRAPPER(handle);
+	wrap->req_width   = width;
+	wrap->req_height  = height;
+	wrap->custom_size = true;
+	gtk_widget_queue_resize(GTK_WIDGET(handle));
 	return 0;
 }
 

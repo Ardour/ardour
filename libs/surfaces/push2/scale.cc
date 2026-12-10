@@ -16,6 +16,11 @@
  * with this program; if not, write to the Free Software Foundation, Inc.,
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
+
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "gtkmm2ext/gui_thread.h"
 
 #include "gtkmm2ext/colors.h"
@@ -466,8 +471,8 @@ ScaleLayout::build_scale_menu ()
 	v.push_back ("Ionian (Major)");
 	v.push_back ("Aeolian (Minor)");
 	v.push_back ("Harmonic Minor");
-	v.push_back ("MelodicMinor Asc.");
-	v.push_back ("MelodicMinor Desc.");
+	v.push_back ("Melodic Minor Asc.");
+	v.push_back ("Melodic Minor Desc.");
 	v.push_back ("Phrygian");
 	v.push_back ("Lydian");
 	v.push_back ("Mixolydian");
@@ -494,11 +499,9 @@ ScaleLayout::build_scale_menu ()
 	v.push_back ("Leading Whole Tone");
 	v.push_back ("Arabian");
 	v.push_back ("Balinese");
-	v.push_back ("Gypsy");
 	v.push_back ("Mohammedan");
 	v.push_back ("Javanese");
 	v.push_back ("Persian");
-	v.push_back ("Algeria");
 
 	_scale_menu = new Push2Menu (this, v);
 	_scale_menu->Rearranged.connect (_menu_connections, invalidator (*this), std::bind (&ScaleLayout::menu_rearranged, this), &_p2);
@@ -664,7 +667,7 @@ ScaleLayout::show_root_state ()
 		}
 	}
 
-	_scale_menu->set_active ((uint32_t) _p2.mode ());
+	_scale_menu->set_active_text (_p2.mode ());
 
 	show_fixed_state ();
 }
@@ -689,7 +692,7 @@ ScaleLayout::show_fixed_state ()
 void
 ScaleLayout::mode_changed ()
 {
-	MusicalMode::Name m = (MusicalMode::Name) _scale_menu->active();
+	std::string m = _scale_menu->active_text();
 	_p2.set_pad_scale (_p2.scale_root (),
 	                   _p2.root_octave (),
 	                   m,

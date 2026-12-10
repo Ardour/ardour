@@ -68,6 +68,9 @@ namespace ARDOUR {
 
 namespace Gtk {
 	class Menu;
+	namespace Menu_Helpers {
+		class MenuList;
+	}
 }
 
 namespace ArdourCanvas {
@@ -232,6 +235,8 @@ public:
 
 	static uint32_t preset_height (Height);
 
+	virtual void add_scale_related_menu_items (Gtk::Menu_Helpers::MenuList&) {}
+
 protected:
 	static Glib::RefPtr<Gtk::SizeGroup> controls_meters_size_group;
 	static Glib::RefPtr<Gtk::SizeGroup> midi_scroomer_size_group;
@@ -246,7 +251,6 @@ protected:
 	Gtk::Frame             time_axis_frame;
 	Gtk::HBox              top_hbox;
 	Gtk::Fixed             scroomer_placeholder;
-	bool                  _name_editing;
 	uint32_t               height;  /* in canvas units */
 	std::string            controls_base_unselected_name;
 	std::string            controls_base_selected_name;

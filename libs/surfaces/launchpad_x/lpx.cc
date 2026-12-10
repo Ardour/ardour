@@ -143,12 +143,8 @@ LaunchPadX::probe (std::string& i, std::string& o)
 	return true;
 }
 
-LaunchPadX::LaunchPadX (ARDOUR::Session& s)
-#ifdef LAUNCHPAD_MINI
-	: MIDISurface (s, X_("Novation LaunchPad Mini"), X_("LaunchPad Mini"), true)
-#else
-	: MIDISurface (s, X_("Novation LaunchPad X"), X_("LaunchPad X"), true)
-#endif
+LaunchPadX::LaunchPadX (ARDOUR::Session& s, CPDeviceIdentifier const & cpdi)
+	: MIDISurface (s, cpdi, true)
 	, logo_color (4)
 	, scroll_x_offset  (0)
 	, scroll_y_offset  (0)
@@ -276,7 +272,7 @@ LaunchPadX::begin_using_device ()
 	AsyncMIDIPort* asp;
 
 	asp = dynamic_cast<AsyncMIDIPort*> (_daw_in_port);
-	asp->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (this, &MIDISurface::midi_input_handler), _daw_in_port));
+	asp->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (*this, &MIDISurface::midi_input_handler), _daw_in_port));
 	asp->xthread().attach (main_loop()->get_context());
 
 	light_logo ();
@@ -769,7 +765,7 @@ LaunchPadX::connect_daw_ports ()
          */
 
 #ifdef LAUNCHPAD_MINI
-        std::regex rx (X_("Launchpad Mini.*(DAW|MIDI 1|DA$)"), std::regex::extended);
+        std::regex rx (X_("Launchpad Mini.*(DAW|MIDI 1|DA )"), std::regex::extended);
 #else
         std::regex rx (X_("Launchpad X.*(DAW|MIDI 1|DA$)"), std::regex::extended);
 #endif

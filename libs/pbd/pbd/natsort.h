@@ -22,6 +22,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string>
 
 namespace PBD {
 
@@ -52,7 +53,7 @@ order_of_magnitude (const char* i)
 		case 'd':
 			return 100;
 		case 'k':
-			/* fallthrough */
+			[[fallthrough]];
 		case 'K':
 			return 1e6;
 		case 'M':
@@ -174,6 +175,15 @@ inline bool
 naturally_less (const char* a, const char* b)
 {
 	return natcmp (a, b) < 0;
+}
+
+inline bool
+naturally_less (const std::string& a, const std::string& b)
+{
+	const char* cstr_a = a.c_str();
+	const char* cstr_b = b.c_str();
+
+	return naturally_less (cstr_a, cstr_b);
 }
 
 } // namespace PBD

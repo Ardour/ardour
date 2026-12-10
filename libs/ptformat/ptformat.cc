@@ -512,9 +512,9 @@ PTFFormat::gen_xor_delta(uint8_t xor_value, uint8_t mul, bool negative) {
 
 void
 PTFFormat::setrates(void) {
-	_ratefactor = 1.f;
+	_ratefactor = 1.0;
 	if (_sessionrate != 0) {
-		_ratefactor = (float)_targetrate / _sessionrate;
+		_ratefactor = (double)_targetrate / _sessionrate;
 	}
 }
 
@@ -549,7 +549,9 @@ PTFFormat::parse_block_at(uint32_t pos, struct block_t *block, struct block_t *p
 	block->offset = b.offset;
 	block->child.clear();
 
-	for (i = 1; (i < block->block_size) && (pos + i + childjump < max); i += childjump ? childjump : 1) {
+	/* Skip block header and possibly a 4 byte count */
+	i = (block->content_type == 0x1004) ? 13 : 1;
+	for (; (i < block->block_size) && (pos + i + childjump < max); i += childjump ? childjump : 1) {
 		int p = pos + i;
 		struct block_t bchild;
 		childjump = 0;
@@ -666,7 +668,7 @@ bool
 PTFFormat::parseaudio(void) {
 	bool found = false;
 	uint32_t nwavs = 0;
-	uint32_t i, n;
+	uint32_t n;
 	uint32_t pos = 0;
 	std::string wavtype;
 	std::string wavname;
@@ -684,7 +686,7 @@ PTFFormat::parseaudio(void) {
 					//nstrings = u_endian_read4(&_ptfunxored[c->offset+1], is_bigendian);
 					pos = c->offset + 11;
 					// Found wav list
-					for (i = n = 0; (pos < c->offset + c->block_size) && (n < nwavs); i++) {
+					for (n = 0; (pos < c->offset + c->block_size) && (n < nwavs);) {
 						wavname = parsestring(pos);
 						pos += wavname.size() + 4;
 						wavtype = std::string((const char*)&_ptfunxored[pos], 4);
@@ -702,7 +704,11 @@ PTFFormat::parseaudio(void) {
 							if (!(foundin(wavtype, std::string("WAVE")) ||
 									foundin(wavtype, std::string("EVAW")) ||
 									foundin(wavtype, std::string("AIFF")) ||
-									foundin(wavtype, std::string("FFIA"))) ) {
+									foundin(wavtype, std::string("FFIA")) ||
+									foundin(wavtype, std::string("fFXM")) ||
+									foundin(wavtype, std::string("MXFf")) ||
+									foundin(wavtype, std::string("Sd2f")) ||
+									foundin(wavtype, std::string("f2dS"))) ) {
 								continue;
 							}
 						} else {
@@ -710,11 +716,14 @@ PTFFormat::parseaudio(void) {
 								if (!(foundin(wavtype, std::string("WAVE")) ||
 										foundin(wavtype, std::string("EVAW")) ||
 										foundin(wavtype, std::string("AIFF")) ||
-										foundin(wavtype, std::string("FFIA"))) ) {
+										foundin(wavtype, std::string("FFIA")) ||
+										foundin(wavtype, std::string("fFXM")) ||
+										foundin(wavtype, std::string("MXFf"))) ) {
 									continue;
 								}
-							} else if (!(foundin(wavname, std::string(".wav")) || 
-									foundin(wavname, std::string(".aif"))) ) {
+							} else if (!(foundin(wavname, std::string(".wav")) ||
+									foundin(wavname, std::string(".aif")) ||
+									foundin(wavname, std::string(".mxf"))) ) {
 								continue;
 							}
 						}
@@ -1033,7 +1042,10 @@ PTFFormat::parserest(void) {
 									j = e->offset + 4;
 									rawindex = u_endian_read4(&_ptfunxored[j], is_bigendian);
 									j += 4 + 1;
-									start = u_endian_read4(&_ptfunxored[j], is_bigendian);
+									start = u_endian_read5(&_ptfunxored[j], is_bigendian);
+									if (start >= ZERO_TICKS) {
+										start = start - ZERO_TICKS;
+									}
 									tindex = count;
 									track_t ti;
 									if (!find_track(tindex, ti)) {
@@ -1118,7 +1130,7 @@ struct mchunk {
 
 bool
 PTFFormat::parsemidi(void) {
-	uint32_t i, j, k, n, rindex, tindex, mindex, count, rawindex;
+	uint32_t i, j, k, n, rindex, tindex, count, rawindex;
 	uint64_t n_midi_events, zero_ticks, start, offset, length, start2, stop2;
 	uint64_t midi_pos, midi_len, max_pos, region_pos;
 	uint8_t midi_velocity, midi_note;
@@ -1208,7 +1220,6 @@ PTFFormat::parsemidi(void) {
 	for (vector<PTFFormat::block_t>::iterator b = blocks.begin();
 			b != blocks.end(); ++b) {
 		if (b->content_type == 0x262c) {
-			mindex = 0;
 			for (vector<PTFFormat::block_t>::iterator c = b->child.begin();
 					c != b->child.end(); ++c) {
 				if (c->content_type == 0x262b) {
@@ -1247,7 +1258,6 @@ PTFFormat::parsemidi(void) {
 									stop2 = signedval;
 									j += 16;
 									//nn = u_endian_read4(&_ptfunxored[j], is_bigendian);
-									//verbose_printf("COMPOUND %s : c(%d) r(%d) ?(%d) ?(%d) (%llu %llu)(%llu %llu %llu)\n", str, mindex, rawindex, n, nn, start2, stop2, start, offset, length);
 									count++;
 								}
 							}
@@ -1261,8 +1271,6 @@ PTFFormat::parsemidi(void) {
 								r.length = mc.maxlen;
 								r.midi = mc.chunk;
 								_midiregions.push_back(r);
-								verbose_printf("%s : MIDI region mr(%d) ?(%d) (%lu %lu %lu)\n", regionname.c_str(), mindex, n, start, offset, length);
-								mindex++;
 							}
 						}
 					}

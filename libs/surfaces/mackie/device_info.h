@@ -91,7 +91,13 @@ class DeviceInfo
 	bool has_meters() const;
 	bool has_separate_meters() const;
 	bool single_fader_follows_selection() const;
+	bool follows_selection() const;
 	const std::string& name() const;
+	const std::string& manufacturer() const;
+	const std::string& device_receiving_port_regex() const;
+	const std::string& device_sending_port_regex() const;
+
+	void set_follows_selection (bool);
 
 	static std::map<std::string,DeviceInfo> device_info;
 	static void reload_device_info();
@@ -130,9 +136,13 @@ class DeviceInfo
 	bool     _has_meters;
 	bool     _has_separate_meters;
 	bool     _single_fader_follows_selection;
+	bool     _follows_selection;
 	DeviceType _device_type;
 	std::string _name;
+	std::string _manufacturer;
 	std::string _global_button_name;
+	std::string _device_receiving_port_regex;
+	std::string _device_sending_port_regex;
 
 	GlobalButtonsInfo _global_buttons;
 	StripButtonsInfo _strip_buttons;

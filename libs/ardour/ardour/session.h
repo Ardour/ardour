@@ -55,6 +55,7 @@
 #include "pbd/event_loop.h"
 #include "pbd/file_archive.h"
 #include "pbd/history_owner.h"
+#include "pbd/mpmc_queue.h"
 #include "pbd/mutex.h"
 #include "pbd/rcu.h"
 #include "pbd/rwlock.h"
@@ -420,6 +421,7 @@ public:
 	void step_back_from_record ();
 
 	void set_all_tracks_record_enabled(bool);
+	void toggle_all_tracks_record_enabled();
 
 	void maybe_write_autosave ();
 
@@ -629,19 +631,31 @@ public:
 		FLAC_24BIT
 	};
 
+	enum SessionSaveDisposition {
+		SaveSnapshot,
+		SaveSnapshotAndSwitch,
+		SavePending,
+		SaveTemplate,
+		SaveAsSession,
+		ArchiveWithAllSources,
+		ArchiveOnlyUsedAssets,
+	};
+
+	int save_state_full (std::string snapshot_name = "", SessionSaveDisposition sd = SaveSnapshot);
+
 	int archive_session (const std::string&, const std::string&,
 	                     ArchiveEncode compress_audio = FLAC_16BIT,
 	                     PBD::FileArchive::CompressionLevel compression_level = PBD::FileArchive::CompressGood,
 	                     bool only_used_sources = false,
 	                     PBD::Progress* p = 0);
 
-	int restore_state (std::string snapshot_name);
 	int save_template (const std::string& template_name, const std::string& description = "", bool replace_existing = false);
 	int save_history (std::string snapshot_name = "");
 	int restore_history (std::string snapshot_name);
 	void remove_state (std::string snapshot_name);
 	void rename_state (std::string old_name, std::string new_name);
 	void remove_pending_capture_state ();
+	void remove_pending_record_log ();
 	int rename (const std::string&);
 	bool get_nsm_state () const { return _under_nsm_control; }
 	void set_nsm_state (bool state) { _under_nsm_control = state; }
@@ -708,6 +722,8 @@ public:
 	void add_instant_xml (XMLNode&, bool write_to_config = true);
 	XMLNode* instant_xml (const std::string& str);
 
+	XMLNode* misc_port_state () { return _misc_port_state; };
+
 	enum StateOfTheState {
 		Clean = 0x0,
 		Dirty = 0x1,
@@ -749,6 +765,8 @@ public:
 		Session* _session;
 		bool _reconfigure_on_delete;
 	};
+
+	PBD::Signal<void(RouteProcessorChange)> RouteProcessorsChanged;
 
 	std::shared_ptr<RouteGroup> new_route_group (const std::string&);
 	void add_route_group (std::shared_ptr<RouteGroup>);
@@ -1359,6 +1377,7 @@ public:
 	void reconnect_mmc_ports (bool);
 
 	void reconnect_ltc_output ();
+	void reconnect_click_output ();
 
 	VCAManager& vca_manager() { return *_vca_manager; }
 	VCAManager* vca_manager_ptr() { return _vca_manager; }
@@ -1373,6 +1392,17 @@ public:
 	void import_pt_sources (PTFFormat& ptf, ImportStatus& status);
 	void import_pt_rest (PTFFormat& ptf);
 	bool import_sndfile_as_region (std::string path, SrcQuality quality, timepos_t& pos, SourceList& sources, ImportStatus& status, uint32_t current, uint32_t total);
+
+	struct RecordInfo {
+		RecordInfo () : start (0), samples (0) {}
+		RecordInfo (samplepos_t s, samplecnt_t l) : start (s), samples (l) {}
+		RecordInfo (std::weak_ptr<Track> t, samplepos_t s, samplecnt_t l) : track (t), start (s), samples (l) {}
+		std::weak_ptr<Track> track;
+		samplepos_t start;
+		samplecnt_t samples;
+	};
+
+	void record_info (std::weak_ptr<Track>, samplecnt_t, samplepos_t);
 
 	typedef struct ptflookup {
 		uint16_t index1;
@@ -1612,7 +1642,7 @@ private:
 	    -1 if there is a pending declick fade-out,
 	    0 if there is no pending declick.
 	*/
-	bool maybe_stop (samplepos_t limit);
+	bool maybe_stop (samplepos_t limit, pframes_t n_samples);
 	bool maybe_sync_start (pframes_t &);
 
 	PBD::UUID               _uuid;
@@ -1640,6 +1670,7 @@ private:
 
 	XMLTree*         state_tree;
 	StateOfTheState _state_of_the_state;
+	std::string      _record_recover_log;
 
 	friend class     StateProtector;
 	std::atomic<int> _suspend_save;
@@ -1654,6 +1685,13 @@ private:
 	int        load_options (const XMLNode&);
 	int        load_state (std::string snapshot_name, bool from_template = false);
 	static int parse_stateful_loading_version (const std::string&);
+	int        recover_recordings (std::string const&);
+
+	bool load_misc_port_state ();
+	bool save_misc_port_state () const;
+	void update_misc_port_state (IOChange);
+
+	XMLNode*    _misc_port_state;
 
 	samplepos_t _last_roll_location;
 	/** the session sample time at which we last rolled, located, or changed transport direction */
@@ -1815,6 +1853,9 @@ private:
 	PBD::Mutex _auto_connect_queue_lock;
 	AutoConnectQueue     _auto_connect_queue;
 	std::atomic<unsigned int>   _latency_recompute_pending;
+
+	PBD::MPMCQueue<RecordInfo> _rec_info_queue;
+	std::atomic<bool>          _have_capture_info;
 
 	void get_physical_ports (std::vector<std::string>& inputs, std::vector<std::string>& outputs, DataType type,
 	                         MidiPortFlags include = MidiPortFlags (0),
@@ -2178,14 +2219,10 @@ private:
 		SwitchToSnapshot
 	};
 
-	XMLNode& state (bool save_template,
-	                snapshot_t snapshot_type = NormalSave,
-	                bool for_archive = false,
-	                bool only_used_assets = false) const;
+	XMLNode& state (SessionSaveDisposition, snapshot_t snapshot_type = NormalSave) const;
 
 	XMLNode& get_state () const;
 	int      set_state (const XMLNode& node, int version); // not idempotent
-	XMLNode& get_template ();
 
 	bool maybe_copy_midifile (snapshot_t, std::shared_ptr<Source> src, XMLNode*);
 
@@ -2204,7 +2241,7 @@ private:
 	samplecnt_t                   click_emphasis_length;
 	mutable PBD::RWLock          _click_lock;
 	samplecnt_t                  _click_io_latency;
-	PBD::ScopedConnection        _click_io_connection;
+	PBD::ScopedConnectionList    _click_io_connections;
 	Temporal::GridIterator       _click_iterator;
 
 	static const Sample     default_click[];

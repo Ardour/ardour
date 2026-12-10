@@ -41,7 +41,6 @@
 #include "ardour/midi_model.h"
 #include "ardour/mute_master.h"
 #include "ardour/presentation_info.h"
-#include "ardour/scale.h"
 #include "ardour/session.h"
 #include "ardour/source.h"
 #include "ardour/tempo.h"
@@ -50,6 +49,8 @@
 #include "ardour/transport_master.h"
 #include "ardour/triggerbox.h"
 #include "ardour/types.h"
+
+#include "control_protocol/types.h"
 
 using namespace std;
 using namespace PBD;
@@ -148,13 +149,11 @@ setup_enum_writer ()
 	WaveformShape _WaveformShape;
 	ScreenSaverMode _ScreenSaverMode;
 	PluginGUIBehavior _PluginGUIBehavior;
-	AppleNSGLViewMode _AppleNSGLViewMode;
 	Session::PostTransportWork _Session_PostTransportWork;
 	MTC_Status _MIDI_MTC_Status;
 	BufferingPreset _BufferingPreset;
 	AutoReturnTarget _AutoReturnTarget;
 	PresentationInfo::Flag _PresentationInfo_Flag;
-	MusicalMode::Name mode;
 	MidiPortFlags _MidiPortFlags;
 	TransportFSM::EventType _TransportFSM_EventType;
 	TransportFSM::MotionState _TransportFSM_MotionState;
@@ -172,6 +171,10 @@ setup_enum_writer ()
 	VST3KnobMode _VST3KnobMode;
 	DSP::PerceptualAnalyzer::Speed _DSPAnalyzerSpeed;
 	DSP::PerceptualAnalyzer::Warp _DSPAnalyzerWarp;
+	KeyEnforcementPolicy _KeyEnforcementPolicy;
+	TuningSystem _TuningSystem;
+	MusicalModeType _MusicalModeType;
+	CPRequestedStatus _RequestedStatus;
 
 #define REGISTER(e) enum_writer.register_distinct (typeid(e).name(), i, s); i.clear(); s.clear()
 #define REGISTER_BITS(e) enum_writer.register_bits (typeid(e).name(), i, s); i.clear(); s.clear()
@@ -466,6 +469,7 @@ setup_enum_writer ()
 	REGISTER_ENUM (Engine);
 	REGISTER_ENUM (MIDIClock);
 	REGISTER_ENUM (LTC);
+	REGISTER_ENUM (WallClock);
 	REGISTER (_SyncSource);
 
 	REGISTER_ENUM (TR_StartStop);
@@ -577,6 +581,7 @@ setup_enum_writer ()
 	 */
 	REGISTER_CLASS_ENUM (Source, Destructive);
 	REGISTER_CLASS_ENUM (Source, Empty);
+	REGISTER_CLASS_ENUM (Source, Transient);
 	REGISTER_BITS (_Source_Flag);
 
 	REGISTER_ENUM (FadeLinear);
@@ -803,11 +808,6 @@ setup_enum_writer ()
 	REGISTER_ENUM(PluginGUIDestroyVST);
 	REGISTER(_PluginGUIBehavior);
 
-	REGISTER_ENUM(NSGLHiRes);
-	REGISTER_ENUM(NSGLLoRes);
-	REGISTER_ENUM(NSGLDisable);
-	REGISTER(_AppleNSGLViewMode);
-
 	REGISTER_ENUM (Small);
 	REGISTER_ENUM (Medium);
 	REGISTER_ENUM (Large);
@@ -843,45 +843,6 @@ setup_enum_writer ()
 	REGISTER_CLASS_ENUM (PresentationInfo, VBMMixMinus);
 #endif
 	REGISTER_BITS (_PresentationInfo_Flag);
-
-	REGISTER_CLASS_ENUM (MusicalMode,Dorian);
-	REGISTER_CLASS_ENUM (MusicalMode, IonianMajor);
-	REGISTER_CLASS_ENUM (MusicalMode, AeolianMinor);
-	REGISTER_CLASS_ENUM (MusicalMode, HarmonicMinor);
-	REGISTER_CLASS_ENUM (MusicalMode, MelodicMinorAscending);
-	REGISTER_CLASS_ENUM (MusicalMode, MelodicMinorDescending);
-	REGISTER_CLASS_ENUM (MusicalMode, Phrygian);
-	REGISTER_CLASS_ENUM (MusicalMode, Lydian);
-	REGISTER_CLASS_ENUM (MusicalMode, Mixolydian);
-	REGISTER_CLASS_ENUM (MusicalMode, Locrian);
-	REGISTER_CLASS_ENUM (MusicalMode, PentatonicMajor);
-	REGISTER_CLASS_ENUM (MusicalMode, PentatonicMinor);
-	REGISTER_CLASS_ENUM (MusicalMode, Chromatic);
-	REGISTER_CLASS_ENUM (MusicalMode, BluesScale);
-	REGISTER_CLASS_ENUM (MusicalMode, NeapolitanMinor);
-	REGISTER_CLASS_ENUM (MusicalMode, NeapolitanMajor);
-	REGISTER_CLASS_ENUM (MusicalMode, Oriental);
-	REGISTER_CLASS_ENUM (MusicalMode, DoubleHarmonic);
-	REGISTER_CLASS_ENUM (MusicalMode, Enigmatic);
-	REGISTER_CLASS_ENUM (MusicalMode, Hirajoshi);
-	REGISTER_CLASS_ENUM (MusicalMode, HungarianMinor);
-	REGISTER_CLASS_ENUM (MusicalMode, HungarianMajor);
-	REGISTER_CLASS_ENUM (MusicalMode, Kumoi);
-	REGISTER_CLASS_ENUM (MusicalMode, Iwato);
-	REGISTER_CLASS_ENUM (MusicalMode, Hindu);
-	REGISTER_CLASS_ENUM (MusicalMode, Spanish8Tone);
-	REGISTER_CLASS_ENUM (MusicalMode, Pelog);
-	REGISTER_CLASS_ENUM (MusicalMode, HungarianGypsy);
-	REGISTER_CLASS_ENUM (MusicalMode, Overtone);
-	REGISTER_CLASS_ENUM (MusicalMode, LeadingWholeTone);
-	REGISTER_CLASS_ENUM (MusicalMode, Arabian);
-	REGISTER_CLASS_ENUM (MusicalMode, Balinese);
-	REGISTER_CLASS_ENUM (MusicalMode, Gypsy);
-	REGISTER_CLASS_ENUM (MusicalMode, Mohammedan);
-	REGISTER_CLASS_ENUM (MusicalMode, Javanese);
-	REGISTER_CLASS_ENUM (MusicalMode, Persian);
-	REGISTER_CLASS_ENUM (MusicalMode, Algerian);
-	REGISTER (mode);
 
 	REGISTER_CLASS_ENUM (TransportFSM, ButlerDone);
 	REGISTER_CLASS_ENUM (TransportFSM, ButlerRequired);
@@ -983,6 +944,32 @@ setup_enum_writer ()
 	REGISTER_CLASS_ENUM (DSP::PerceptualAnalyzer, Medium);
 	REGISTER_CLASS_ENUM (DSP::PerceptualAnalyzer, High);
 	REGISTER (_DSPAnalyzerWarp);
+
+	REGISTER_ENUM (NoDraw);
+	REGISTER_ENUM (NoInsert);
+	REGISTER_ENUM (NoPlay);
+ 	REGISTER_ENUM (ForceLower);
+ 	REGISTER_ENUM (ForceHigher);
+ 	REGISTER_ENUM (ForceNearest);
+ 	REGISTER_ENUM (ShowKey);
+	REGISTER_BITS (_KeyEnforcementPolicy);
+
+	REGISTER_ENUM (TwelveTone);
+	REGISTER (_TuningSystem);
+
+	REGISTER_ENUM (AbsolutePitch);
+	REGISTER_ENUM (PitchClass);
+	REGISTER_ENUM (RatioSteps);
+	REGISTER_ENUM (RatioFromRoot);
+	REGISTER_ENUM (MidiNote);
+	REGISTER (_MusicalModeType);
+
+	REGISTER_ENUM (Unrequested);
+	REGISTER_ENUM (RequestedOn);
+	REGISTER_ENUM (RequestedOff);
+	REGISTER (_RequestedStatus);
 }
 
+
 } /* namespace ARDOUR */
+

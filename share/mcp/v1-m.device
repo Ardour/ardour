@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <MackieProtocolDevice>
-  <Name value="iCON V1-M"/>
+  <Name value="V1-M"/>
+  <Manufacturer value="iCON"/>
   <Strips value="8"/>
   <Extenders value="0"/>
   <MasterPosition value="0"/>
@@ -17,4 +18,6 @@
   <IsV1M value="yes"/>
   <HasQConSecondLCD value="yes"/>
   <HasQConMasterMeters value="yes"/>
+  <DeviceSendingPortRegex value="iCON V1-M MIDI 1"/>
+  <DeviceReceivingPortRegex value="iCON V1-M MIDI 1"/>
 </MackieProtocolDevice>

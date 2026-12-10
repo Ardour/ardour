@@ -829,7 +829,7 @@ If you still wish to proceed, please use the\n\n\
 					msg.run ();
 					return;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 0:
 				_session->remove_pending_capture_state ();
 				break;
@@ -989,7 +989,7 @@ If you still wish to proceed, please use the\n\n\
 					msg.run ();
 					return;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 0:
 				_session->remove_pending_capture_state ();
 				break;
@@ -1106,6 +1106,12 @@ ARDOUR_UI::archive_session ()
 			break;
 		case -3:
 			errmsg = _("Session Archiving failed.\nCannot write archive. Disk full or file size exceeded.");
+			break;
+		case -4:
+			errmsg = _("Session Archiving failed.\nCannot setup LZMA compression.");
+			break;
+		case -5:
+			errmsg = _("Session Archiving failed.\nCannot setup initialze streaming archive.");
 			break;
 	}
 	if (!errmsg.empty ()) {

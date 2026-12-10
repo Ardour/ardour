@@ -276,7 +276,9 @@ Session::process_routes (pframes_t nframes, bool& need_butler)
 			bool b = false;
 
 			if ((ret = i->roll (nframes, start_sample, end_sample, b)) < 0) {
+#ifndef NDEBUG
 				cerr << "ERR1 STOP\n";
+#endif
 				TFSM_STOP (false, false);
 				return -1;
 			}
@@ -556,7 +558,7 @@ Session::process_with_events (pframes_t nframes)
 
 		samplepos_t stop_limit = compute_stop_limit ();
 
-		if (maybe_stop (stop_limit)) {
+		if (maybe_stop (stop_limit, nframes)) {
 			if (!_exporting && !timecode_transmission_suspended()) {
 				send_midi_time_code_for_cycle (_transport_sample, end_sample, nframes);
 			}
@@ -614,7 +616,7 @@ Session::process_with_events (pframes_t nframes)
 					DEBUG_TRACE (DEBUG::Transport, "no transport motion\n");
 				}
 
-				maybe_stop (stop_limit);
+				maybe_stop (stop_limit, nframes);
 			}
 
 			if (nframes > 0) {
@@ -703,7 +705,7 @@ Session::process_without_events (pframes_t nframes)
 
 	samplepos_t const stop_limit = compute_stop_limit ();
 
-	if (maybe_stop (stop_limit)) {
+	if (maybe_stop (stop_limit, nframes)) {
 		no_roll (nframes);
 		return;
 	}
@@ -736,7 +738,7 @@ Session::process_without_events (pframes_t nframes)
 		DEBUG_TRACE (DEBUG::Transport, "no transport motion\n");
 	}
 
-	maybe_stop (stop_limit);
+	maybe_stop (stop_limit, nframes);
 
 	if (session_needs_butler) {
 		DEBUG_TRACE (DEBUG::Butler, "p-without-events: session needs butler, call it\n");
@@ -750,23 +752,23 @@ Session::process_without_events (pframes_t nframes)
 void
 Session::process_audition (pframes_t nframes)
 {
-	SessionEvent* ev;
-	std::shared_ptr<RouteList const> r = routes.reader ();
 
-	std::shared_ptr<GraphChain> graph_chain = _graph_chain;
-	if (graph_chain) {
-		/* Ideally we'd use Session::rt_tasklist, since dependency is irrelevant. */
-		_process_graph->silence_routes (graph_chain, nframes);
-	} else {
-		for (auto const& i : *r) {
-			if (!i->is_auditioner()) {
-				i->silence (nframes);
-			}
+	/* NOTE: monitor bus must be excluded from Route::silence, because that
+	 * calls Processor::silence() and Plugins are fed with a cycle of
+	 * silence. This is very obvious with latent plugins, that then
+	 * later get fed by the auditioner.
+	 */
+	std::shared_ptr<RTTaskList> tl = rt_tasklist ();
+	for (auto const& r : *routes.reader ()) {
+		if (!r->is_auditioner() && !r->is_monitor ()) {
+			tl->push_back ([r, nframes]() { r->silence (nframes); });
 		}
 	}
+	tl->process ();
 
 	/* handle pending events */
 
+	SessionEvent* ev;
 	while (pending_events.read (&ev, 1) == 1) {
 		merge_event (ev);
 	}
@@ -1296,7 +1298,9 @@ Session::plan_master_strategy_engine (pframes_t nframes, double master_speed, sa
 					transport_master_strategy.action = TransportMasterRelax;
 					return 1.0;
 				} else {
+#ifndef NDEBUG
 					cerr << "\n\n\n IMPOSSIBLE! OUT OF SYNC (delta = " << delta << ") WITH JACK TRANSPORT (rlp = " << remaining_latency_preroll() << " wlp " << worst_latency_preroll() << ")\n\n\n";
+#endif
 				}
 			}
 		}
@@ -1385,7 +1389,12 @@ Session::plan_master_strategy (pframes_t nframes, double master_speed, samplepos
 		if (_transport_fsm->rolling() && Config->get_transport_masters_just_roll_when_sync_lost()) {
 			transport_master_strategy.action = TransportMasterRelax;
 		} else {
-			transport_master_strategy.action = TransportMasterNoRoll;
+			/* Master is invalid, stop first, before doing NoRoll */
+			if (_transport_fsm->rolling()) {
+				transport_master_strategy.action = TransportMasterStop;
+			} else {
+				transport_master_strategy.action = TransportMasterNoRoll;
+			}
 		}
 		return 1.0;
 	}
@@ -1639,13 +1648,21 @@ Session::implement_master_strategy ()
 		break;
 	case TransportMasterLocate:
 		transport_master_strategy.action = TransportMasterWait;
+#ifndef NDEBUG
+		cerr << "MASTER LOCATE, roll-dispo: " << transport_master_strategy.roll_disposition << "\n";
+#endif
 		TFSM_LOCATE(transport_master_strategy.target, transport_master_strategy.roll_disposition, false, false);
 		break;
 	case TransportMasterStart:
+#ifndef NDEBUG
+		cerr << "MASTER START\n";
+#endif
 		TFSM_EVENT (TransportFSM::StartTransport);
 		break;
 	case TransportMasterStop:
+#ifndef NDEBUG
 		cerr << "MASTER STOP\n";
+#endif
 		TFSM_STOP (false, false);
 		break;
 	}

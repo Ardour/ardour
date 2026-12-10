@@ -61,7 +61,10 @@ gtk2_ardour_sources = [
         'big_transport_window.cc',
         'boundary.cc',
         'bundle_manager.cc',
+        'canvas_icon.cc',
         'chord_box.cc',
+        'chord_dialog.cc',
+        'chord_editor.cc',
         'clock_group.cc',
         'color_theme_manager.cc',
         'configinfo.cc',
@@ -110,6 +113,7 @@ gtk2_ardour_sources = [
         'editor_summary.cc',
         'editor_tempodisplay.cc',
         'editor_timefx.cc',
+        'editor_vsummary.cc',
         'engine_dialog.cc',
         'enums.cc',
         'export_analysis_graphs.cc',
@@ -475,19 +479,19 @@ def enoify (major, minor):
             return "\\n\\\"Music for Onmyo-Ji\\\"" # 2000 Collaborative
         if minor == 2:
             return "\\n\\\"Compact Forest Proposal\\\"" # 2001
-        if minor == 3:
+        if minor >= 3 and minor <= 5:
             return "\\n\\\"Drawn from Life\\\"" # 2001 Collaborative
-        if minor == 4:
+        if minor >= 6 and minor <= 7:
             return "\\n\\\"Bell Studies for the Clock of the Long Now\\\"" # 2003
-        if minor == 5:
-            return "\\n\\\"The Equatorial Stars\\\"" # 2004 Collaborative
-        if minor == 6:
-            return "\\n\\\"Another Day on Earth\\\"" # 2005
-        if minor == 7:
-            return "\\n\\\"77 Million Paintings\\\"" # 2006
         if minor == 8:
+            return "\\n\\\"The Equatorial Stars\\\"" # 2004 Collaborative
+        if minor >= 9 and minor <= 10:
+            return "\\n\\\"Another Day on Earth\\\"" # 2005
+        if minor == 11:
+            return "\\n\\\"77 Million Paintings\\\"" # 2006
+        if minor == 12:
             return "\\n\\\"Beyond Even\\\"" # 2007 Collaborative
-        if minor == 9:
+        if minor == 13:
             return "\\n\\\"Making Space \\\"" # 2010
     return "\\\"\\\""
 
@@ -578,7 +582,7 @@ def build(bld):
         obj.source += [ 'luadoc.cc', 'bundle_env_linux.cc' ]
         obj.use    += [ 'X11' ]
         obj.use    += [ 'libytk', 'libytkmm' ]
-        obj.uselib += ' GLIBMM GIOMM PANGOMM PANGOFT2 LIBPNG'
+        obj.uselib += ' GLIBMM GIOMM PANGOMM PANGOFT2 LIBPNG LIBJPEG'
 
         if False and bld.is_defined('USE_EXTERNAL_LIBS'):
             obj.uselib += ' LIBAAF'
@@ -673,13 +677,12 @@ def build(bld):
         ]
     obj.install_path = bld.env['DLLDIR']
     obj.linkflags    = [ bld.env['compiler_flags_dict']['execstack'] ]
-    obj.uselib       = 'UUID FLAC FONTCONFIG GTHREAD OGG PANGOMM CURL DL CANVAS FFTW3F LO TAGLIB XML LILV RUBBERBAND AUBIO LRDF ARCHIVE VAMPSDK VAMPHOSTSDK GLIBMM GIOMM PANGOFT2 LIBPNG'
+    obj.uselib       = 'UUID FLAC FONTCONFIG GTHREAD OGG PANGOMM CURL DL CANVAS FFTW3F LO TAGLIB XML LILV RUBBERBAND AUBIO LRDF ARCHIVE VAMPSDK VAMPHOSTSDK GLIBMM GIOMM PANGOFT2 LIBPNG LIBJPEG'
 
     if bld.env['build_target'] == 'msvc':
-        obj.env['LIB_LO'] = ['liblo']
         obj.use += ['liblua']
         obj.uselib += ' PANGOCAIRO GDI32'
-        obj.lib = ['getopt']
+        obj.defines += ['NOMINMAX']
 
     if False and bld.is_defined('USE_EXTERNAL_LIBS'):
         obj.uselib += ' LIBAAF'
@@ -692,8 +695,11 @@ def build(bld):
         obj.uselib += ' AUDIOUNITS OSX '
         obj.use    += ' libappleutility'
         obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc' ]
-    elif bld.env['build_target'] == 'mingw' or bld.env['build_target'] == 'msvc':
+    elif bld.env['build_target'] == 'mingw':
         obj.source += [ 'bundle_env_mingw.cc' ]
+        obj.source += [ 'windows_icon.rc' ]
+    elif bld.env['build_target'] == 'msvc':
+        obj.source += [ 'bundle_env_msvc2.cc' ]
         obj.source += [ 'windows_icon.rc' ]
     else:
         obj.source += [ 'bundle_env_linux.cc' ]
@@ -710,7 +716,7 @@ def build(bld):
         obj.source += [ 'lv2_plugin_ui.cc' ]
         obj.use += [ 'SUIL' ]
 
-    if bld.is_defined('HAVE_FFTW35F') and bld.env['build_target'] != 'mingw' and bld.env['build_target'] != 'msvc':
+    if bld.is_defined('HAVE_FFTW35F') and not (bld.env['build_target'] == 'mingw' and sys.platform != 'win32') and bld.env['build_target'] != 'msvc':
         bld.env['LIB_FFTW3F'] += ['fftw3f_threads']
 
     if bld.is_defined('NEED_INTL'):
@@ -762,7 +768,7 @@ def build(bld):
             'EXECUTABLE'     : 'build/gtk2_ardour/ardour-' + bld.env['VERSION']
     }
 
-    if bld.env['build_target'] == 'mingw' and sys.platform == "win32":
+    if bld.env['build_target'] in ('mingw', 'msvc') and sys.platform == "win32":
         wrapper_subst_dict.update({
             'LD_LIBRARY_PATH': 'PATH'
         })
@@ -905,7 +911,7 @@ def build(bld):
 
     obj = bld(features = 'command-output')
     if bld.env['build_target'] == 'msvc':
-        obj.command = 'cl'
+        obj.command = bld.env['CXX'][0]
     else:
         obj.command = 'cpp'
     obj.command_is_external = True
@@ -975,7 +981,10 @@ def build(bld):
     #
     # If you add or delete some ,bindings files, be sure to edit fmt_bindings too, or better yet,
     # hack fmt-bindings and this wscript file so that the list is defined here and passed in.
-    a_rule = 'perl %s/tools/fmt-bindings --platform="%s" --winkey="%s" --accelmap 1 ${SRC[0].abspath()} >${TGT}' % (bld.top_dir, sys.platform, bld.env['WINDOWS_KEY'] )
+    if sys.version_info[0] > 2:
+        a_rule = '%s %s/tools/fmt-bindings.py --platform="%s" --winkey="%s" --accelmap 1 ${SRC[0].abspath()} >${TGT}' % (sys.executable, bld.top_dir, sys.platform, bld.env['WINDOWS_KEY'])
+    else:
+        a_rule = 'perl %s/tools/fmt-bindings --platform="%s" --winkey="%s" --accelmap 1 ${SRC[0].abspath()} >${TGT}' % (bld.top_dir, sys.platform, bld.env['WINDOWS_KEY'] )
     for b in [ 'ardour' ] :
         obj = bld(
             target = b + '.keys',

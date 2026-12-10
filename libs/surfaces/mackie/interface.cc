@@ -34,15 +34,13 @@ using namespace std;
 using namespace ArdourSurface;
 using namespace ArdourSurface::MACKIE_NAMESPACE;
 
-#define PROTOCOL_NAME ("Mackie")
-
 static ControlProtocol*
-new_mackie_protocol (Session* s)
+new_mackie_protocol (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	MackieControlProtocol* mcp = 0;
 
 	try {
-		mcp = new MackieControlProtocol (*s, PROTOCOL_NAME);
+		mcp = new MackieControlProtocol (*s, cpdi);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (exception & e) {
@@ -67,8 +65,20 @@ delete_mackie_protocol (ControlProtocol* cp)
 	}
 }
 
+static std::vector<CPDeviceIdentifier>
+enumerate_mackie_protocol ()
+{
+	return MackieControlProtocol::enumerate();
+}
+
+static std::vector<CPDeviceIdentifier>
+detected_mackie_protocol ()
+{
+	return MackieControlProtocol::detected ();
+}
+
 static ControlProtocolDescriptor mackie_descriptor = {
-	/* name       */ PROTOCOL_NAME,
+	/* name       */ "Mackie Control Protocol",
 	/* id         */ "uri://ardour.org/surfaces/mackie:0",
 	/* module     */ 0,
 	/* available  */ 0,
@@ -76,6 +86,8 @@ static ControlProtocolDescriptor mackie_descriptor = {
 	/* match usb  */ 0,
 	/* initialize */ new_mackie_protocol,
 	/* destroy    */ delete_mackie_protocol,
+	/* enumerate  */ enumerate_mackie_protocol,
+	/* detected   */ detected_mackie_protocol,
 };
 
-extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &mackie_descriptor; }
+extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { MackieControlProtocol::init(); return &mackie_descriptor; }

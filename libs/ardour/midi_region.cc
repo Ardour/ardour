@@ -235,6 +235,11 @@ MidiRegion::_read_at (const SourceList&              /*srcs*/,
 
 	assert(chan_n == 0);
 
+	if (_session.exporting() && transient()) {
+		/* pretend we read it */
+		return to_read;
+	}
+
 	if (muted()) {
 		return timecnt_t(); /* read nothing */
 	}
@@ -313,6 +318,10 @@ MidiRegion::render_range (Evoral::EventSink<samplepos_t>& dst,
 	/* precondition: caller has verified that we cover the desired section */
 
 	assert(chan_n == 0);
+
+	if (_session.exporting() && transient()) {
+		return 0; /* read nothing */;
+	}
 
 	if (muted()) {
 		return 0; /* read nothing */
@@ -616,7 +625,7 @@ MidiRegion::merge (std::shared_ptr<MidiRegion const> other_region)
 	new_model->end_write (Evoral::Sequence<Temporal::Beats>::ResolveStuckNotes, length().beats());
 	midi_source()->set_model (sl, new_model);
 
-	set_length (max (length(), position().distance (other_region->end())));
+	set_length (max (length(), position().distance (other_region->end_position())));
 }
 
 void

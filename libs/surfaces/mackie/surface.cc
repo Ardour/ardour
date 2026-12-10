@@ -81,7 +81,7 @@ using ARDOUR::ChanCount;
 using namespace ArdourSurface;
 using namespace ArdourSurface::MACKIE_NAMESPACE;
 
-#define ui_context() MackieControlProtocol::instance() /* a UICallback-derived object that specifies the event loop for signal handling */
+#define ui_context() &_mcp /* a UICallback-derived object that specifies the event loop for signal handling */
 
 // The MCU sysex header.4th byte Will be overwritten
 // when we get an incoming sysex that identifies
@@ -116,6 +116,7 @@ Surface::Surface (MackieControlProtocol& mcp, const std::string& device_name, ui
 	, _last_master_gain_written (-0.0f)
 	, _has_master_display (false)
 	, _has_master_meter (false)
+	, last_segment (-1)
 	, connection_state (0)
 	, is_qcon (false)
 	, is_v1m (false)
@@ -580,7 +581,10 @@ Surface::master_meter_changed ()
 		/* we can use up to 13 segments */
 
 		segment = lrintf ((result.second/115.0) * 13.0);
-		write (MidiByteArray (2, 0xd1, (i<<4) | segment));
+		if (segment != last_segment) {
+			write (MidiByteArray (2, 0xd1, (i<<4) | segment));
+			last_segment = segment;
+		}
 	}
 }
 
@@ -1034,8 +1038,8 @@ Surface::turn_it_on ()
 
 	_mcp.device_ready ();
 
-	for (Strips::iterator s = strips.begin(); s != strips.end(); ++s) {
-		(*s)->notify_all ();
+	for (auto & strip : strips) {
+		strip->notify_all ();
 	}
 
 	update_view_mode_display (false);

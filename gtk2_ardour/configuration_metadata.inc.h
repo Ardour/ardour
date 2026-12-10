@@ -7,6 +7,7 @@ UIConfiguration::build_metadata ()
 #define VAR_META(name,...)  { char const * _x[] { __VA_ARGS__ }; all_metadata.insert (std::make_pair<std::string,Metadata> ((name), PBD::upcase (_x))); }
 
 	VAR_META (X_("all-floating-windows-are-dialogs"), _("KDE"), _("quirks"), _("dialogs"), _("window"), _("hidden"), _("behind"),  NULL);
+	VAR_META (X_("apply-envelope-to-waveforms"), _("waveform"), _("envelope"), _("apply"),  NULL);
 	VAR_META (X_("automation-edit-cancels-auto-hide"), _("automation"), _("spill"), _("touch"),  NULL);
 	VAR_META (X_("autoplay-clips"), _("audition"), _("clips"), _("slots"), _("triggers"), _("autoplay"), _("automatically"), _("play"),  NULL);
 	VAR_META (X_("autoplay-files"), _("files"), _("audition"), _("autoplay"), _("automatically"), _("play"),  NULL);
@@ -105,12 +106,13 @@ UIConfiguration::build_metadata ()
 	VAR_META (X_("use-double-click-to-zoom-to-selection"), _("editor"), _("zoom"), _("selection"), _("mouse"), _("click"),  NULL);
 	VAR_META (X_("use-mouse-position-as-zoom-focus-on-scroll"), _("editor"), _("zoom"), _("selection"), _("mouse"), _("wheel"), _("focus"), _("scroll"),  NULL);
 	VAR_META (X_("use-note-bars-for-velocity"), _("midi"), _("velocity"), _("bars"), _("box"),  NULL);
-	VAR_META (X_("use-note-color-for-velocity"), _("midi"), _("velocity"), _("color"),  NULL);
+	VAR_META (X_("default-midi-note-color-mode"), _("midi"), _("velocity"), _("colors"), _("pitches"), _("channels"),  NULL);
 	VAR_META (X_("use-route-color-widely"), _("mixer"), _("colors"), _("faders"),  NULL);
 	VAR_META (X_("use-time-rulers-to-zoom-with-vertical-drag"), _("zoom"), _("drag"), _("mouse"),  NULL);
 	VAR_META (X_("use-tooltips"), _("tooltips"), _("help"), _("popup"), _("information"),  NULL);
 	VAR_META (X_("use-wm-visibility"), _("quirks"), _("visibility"), _("switch"), _("windows"),  NULL);
 	VAR_META (X_("vertical-region-gap"), _("visual"), _("gap"), _("tracks"), _("spacing"),  NULL);
+	VAR_META (X_("vertical-summary-uses-track-colors"), _("summary"), _("scrollbar"), _("tracks"), _("colors"),  NULL);
 	VAR_META (X_("vkeybd-layout"), _("virtual"), _("keyboard"), _("layout"), _("qwerty"), _("midi"),  NULL);
 	VAR_META (X_("waveform-cache-size"), _("memory"), _("cache"), _("performance"), _("optimization"), _("image"),  NULL);
 	VAR_META (X_("waveform-clip-level"), _("clip"), _("level"), _("dbfs"), _("waveform"), _("peaking"),  NULL);
@@ -119,6 +121,7 @@ UIConfiguration::build_metadata ()
 	VAR_META (X_("waveform-shape"), _("waveform"), _("rectified"), _("half"), _("shape"), _("display"),  NULL);
 	VAR_META (X_("widget-prelight"), _("highlight"), _("mouse"), _("prelight"), _("hover"), _("indicate"),  NULL);
 	VAR_META (X_("drag-sensitivity"), _("drag"), _("sensitivity"), _("sensitive"), _("move"), _("threshold"),  NULL);
+	VAR_META (X_("region-edit-disposition"), _("region"), _("edit"), _("editing"), _("window"), _("windows"), _("pianoroll"), _("editor"), _("pane"), _("bottom"), _("lower"),  NULL);
 	VAR_META (X_("auto-play"), _("transport"), _("autoplay"), _("automatically"), _("play"),  NULL);
 	VAR_META (X_("auto-return"), _("transport"), _("autoreturn"), _("automatically"), _("return"), _("go"), _("back"),  NULL);
 	VAR_META (X_("count-in"), _("transport"), _("count"), _("in"), _("count-in"),  NULL);
@@ -144,6 +147,7 @@ UIConfiguration::build_metadata ()
 	VAR_META (X_("show-region-fades"), _("region"), _("gain"), _("fades"), _("show"), _("hide"), _("fadein"), _("fadeout"),  NULL);
 	VAR_META (X_("show-solo-on-meterbridge"), _("solo"), _("meterbridge"),  NULL);
 	VAR_META (X_("show-summary"), _("summary"), _("show"),  NULL);
+	VAR_META (X_("show-vertical-summary"), _("vertical"), _("summary"), _("show"),  NULL);
 	VAR_META (X_("slave-timecode-offset"), _("timecode"), _("synchronization"), _("offset"),  NULL);
 	VAR_META (X_("subframes-per-frame"), _("timecode"), _("subframes"), _("sync"),  NULL);
 	VAR_META (X_("take-name"), _("take"), _("names"),  NULL);
@@ -160,6 +164,7 @@ UIConfiguration::build_metadata ()
 	VAR_META (X_("afl-position"), _("monitoring"), _("monitor"), _("afl"), _("pfl"), _("pre"), _("post"), _("position"),  NULL);
 	VAR_META (X_("auto-analyse-audio"), _("automatic"), _("automated"), _("audio"), _("analysis"), _("transients"),  NULL);
 	VAR_META (X_("automation-follows-regions"), _("automation"), _("follows"), _("regions"),  NULL);
+	VAR_META (X_("automation-follows-content"), _("automation"), _("follows"), _("content"),  NULL);
 	VAR_META (X_("automation-interval-msecs"), _("automation"),  NULL);
 	VAR_META (X_("automation-thinning-factor"), _("automation"),  NULL);
 	VAR_META (X_("click-emphasis-sound"), _("metronome"), _("click"), _("beat"), _("downbeat"), _("emphasis"), _("sample"), _("sound"),  NULL);

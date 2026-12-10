@@ -19,7 +19,10 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <algorithm>
 #include <iostream>
+
+#include "pbd/strsplit.h"
 
 #include "gtkmm2ext/keyboard.h"
 
@@ -28,6 +31,7 @@
 #include "canvas/text.h"
 
 #include "ardour/midi_track.h"
+#include "ardour/rc_configuration.h"
 
 #include "note_base.h"
 #include "editing_context.h"
@@ -41,10 +45,25 @@
 #include "editing_syms.inc.h"
 /* clang-format on */
 
+#include "pbd/i18n.h"
+
 using namespace std;
 using namespace Gtkmm2ext;
 using ARDOUR::MidiModel;
 using namespace ArdourCanvas;
+
+namespace {
+
+constexpr double max_note_trim_handle_pixels = 8.0;
+
+double
+note_trim_edge_width (NoteBase const& note)
+{
+	const double width = std::max (0.0, note.x1 () - note.x0 ());
+	return std::min (max_note_trim_handle_pixels, std::max (0.0, (width * 0.5) - 1.0));
+}
+
+}
 
 /// dividing the hue circle in 16 parts, hand adjusted for equal look, courtesy Thorsten Wilms
 const uint32_t NoteBase::midi_channel_colors[16] = {
@@ -54,7 +73,7 @@ const uint32_t NoteBase::midi_channel_colors[16] = {
 	  0x832dd3ff,  0xa92dd3ff,  0xd32dbfff,  0xd32d67ff
 	};
 
-std::vector<uint32_t> NoteBase::pitch_colors = { 
+std::vector<uint32_t> NoteBase::pitch_colors = {
 	  0xd32d2dff,  0xd36b2dff,  0xd3972dff,  0xd3d12dff,
 	  0xa0d32dff,  0x7dd32dff,  0x2dd45eff,  0x2dd3c4ff,
 	  0x2da5d3ff,  0x2d6fd3ff,  0x432dd3ff,  0x662dd3ff,
@@ -64,6 +83,8 @@ bool             NoteBase::_color_init = false;
 Gtkmm2ext::Color NoteBase::_selected_col = 0;
 Gtkmm2ext::SVAModifier NoteBase::color_modifier;
 Gtkmm2ext::Color NoteBase::velocity_color_table[128];
+
+static char const * const pitch_colors_node_name = X_("PitchColors");
 
 void
 NoteBase::set_colors ()
@@ -89,6 +110,20 @@ NoteBase::NoteBase(MidiView& v, bool with_events, const std::shared_ptr<NoteType
 {
 	if (!_color_init) {
 		NoteBase::set_colors();
+		XMLNode* pcnode = ARDOUR::Config->instant_xml (pitch_colors_node_name);
+		if (pcnode) {
+			std::string val;
+			if (pcnode->get_property ("colors", val)) {
+				std::vector<std::string> cols;
+				split (val, cols, ':');
+				pitch_colors.clear ();
+				for (auto & c : cols) {
+					uint32_t color = atoi (c.c_str());
+					pitch_colors.push_back (color);
+				}
+			}
+		}
+
 		_color_init = true;
 	}
 }
@@ -97,6 +132,22 @@ NoteBase::~NoteBase()
 {
 	_view.note_deleted (this);
 	delete _text;
+}
+
+void
+NoteBase::save_colors ()
+{
+	/* Currently pitch only, since they are the only ones that can be edited */
+
+	std::stringstream ss;
+
+	for (auto & pc : pitch_colors) {
+		ss << pc << ':';
+	}
+
+	XMLNode pcnode (pitch_colors_node_name);
+	pcnode.set_property (X_("colors"), ss.str());
+	ARDOUR::Config->add_instant_xml (pcnode);
 }
 
 void
@@ -335,10 +386,31 @@ NoteBase::event_handler (GdkEvent* ev)
 }
 
 bool
+NoteBase::mouse_near_start () const
+{
+	if (_mouse_x_fraction < 0.0 || _mouse_x_fraction >= 1.0) {
+		return false;
+	}
+
+	const double width = std::max (0.0, x1 () - x0 ());
+	return (_mouse_x_fraction * width) < note_trim_edge_width (*this);
+}
+
+bool
+NoteBase::mouse_near_end () const
+{
+	if (_mouse_x_fraction < 0.0 || _mouse_x_fraction >= 1.0) {
+		return false;
+	}
+
+	const double width = std::max (0.0, x1 () - x0 ());
+	return (_mouse_x_fraction * width) >= (width - note_trim_edge_width (*this));
+}
+
+bool
 NoteBase::mouse_near_ends () const
 {
-	return (_mouse_x_fraction >= 0.0 && _mouse_x_fraction < 0.25) ||
-		(_mouse_x_fraction >= 0.75 && _mouse_x_fraction < 1.0);
+	return mouse_near_start () || mouse_near_end ();
 }
 
 bool

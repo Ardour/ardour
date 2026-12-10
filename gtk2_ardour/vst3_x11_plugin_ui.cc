@@ -41,9 +41,9 @@ VST3X11PluginUI::VST3X11PluginUI (std::shared_ptr<PlugInsertBase> pib, std::shar
 {
 	pack_start (_gui_widget, true, true);
 
-	_gui_widget.signal_realize().connect (mem_fun (this, &VST3X11PluginUI::view_realized));
-	_gui_widget.signal_size_request ().connect (mem_fun (this, &VST3X11PluginUI::view_size_request));
-	_gui_widget.signal_size_allocate ().connect (mem_fun (this, &VST3X11PluginUI::view_size_allocate));
+	_gui_widget.signal_realize().connect (mem_fun (*this, &VST3X11PluginUI::view_realized));
+	_gui_widget.signal_size_request ().connect (mem_fun (*this, &VST3X11PluginUI::view_size_request));
+	_gui_widget.signal_size_allocate ().connect (mem_fun (*this, &VST3X11PluginUI::view_size_allocate));
 	_gui_widget.signal_scroll_event ().connect (sigc::mem_fun (*this, &VST3X11PluginUI::forward_scroll_event), false);
 
 #if 0
@@ -128,18 +128,19 @@ VST3X11PluginUI::resize_callback (int width, int height)
 	if (!view || _resize_in_progress) {
 		return;
 	}
-	if (view->canResize() == kResultTrue) {
-		gint xx, yy;
-		if (gtk_widget_translate_coordinates (
-		    GTK_WIDGET(_gui_widget.gobj()),
-		    GTK_WIDGET(get_toplevel()->gobj()),
-		    0, 0, &xx, &yy))
-		{
-			get_window()->resize (width + xx, height + yy);
-		}
+
+	_req_width  = width;
+	_req_height = height;
+
+	gint xx, yy;
+	if (view->canResize() == kResultTrue
+	    && gtk_widget_translate_coordinates (
+	        GTK_WIDGET(_gui_widget.gobj()),
+	        GTK_WIDGET(get_toplevel()->gobj()),
+	        0, 0, &xx, &yy))
+	{
+		get_window()->resize (width + xx, height + yy);
 	} else {
-		_req_width  = width;
-		_req_height = height;
 		_gui_widget.queue_resize ();
 	}
 }

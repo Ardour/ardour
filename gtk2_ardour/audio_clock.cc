@@ -114,7 +114,7 @@ AudioClock::AudioClock (const string& clock_name, bool transient, const string& 
 	set_widget_name (widget_name);
 
 	_mode = BBT; /* lie to force mode switch */
-	set_mode (Timecode);
+	AudioClock::set_mode (Timecode);
 
 	if (!transient) {
 		clocks.push_back (this);
@@ -500,7 +500,7 @@ AudioClock::end_edit (bool modify)
 			break;
 
 		case Seconds:
-			/* fallthrough */
+			[[fallthrough]];
 		case Samples:
 			if (edit_string.length() < 1) {
 				edit_string = pre_edit_string;
@@ -1030,6 +1030,7 @@ AudioClock::set_slave_info ()
 
 		switch (tm->type()) {
 		case Engine:
+		case WallClock:
 			_left_btn.set_text (tm->name(), true);
 			_right_btn.set_text ("", true);
 			break;
@@ -1401,7 +1402,7 @@ AudioClock::set_session (Session *s)
 
 				AudioClock::Mode amode;
 				if ((*i)->get_property (X_("mode"), amode)) {
-					set_mode (amode);
+					AudioClock::set_mode (amode);
 				}
 				bool on;
 				if ((*i)->get_property (X_("on"), on)) {

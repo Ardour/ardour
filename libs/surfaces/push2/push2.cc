@@ -122,7 +122,10 @@ Push2::probe (std::string& i, std::string& o)
 
 	auto has_push2 = [](string const& s) {
 		std::string pn = AudioEngine::instance()->get_hardware_port_name_by_name (s);
-		return pn.find ("Ableton Push 2 MIDI 1") != string::npos;
+		if  (pn.find ("Ableton Push 2 MIDI 1") != string::npos) {
+			return true;
+		}
+		return pn.find ("Ableton Push 2 Live") != string::npos;
 	};
 
 	auto pi = std::find_if (midi_inputs.begin (), midi_inputs.end (), has_push2);
@@ -137,15 +140,15 @@ Push2::probe (std::string& i, std::string& o)
 	return true;
 }
 
-Push2::Push2 (ARDOUR::Session& s)
-	: MIDISurface (s, X_("Ableton Push 2"), X_("Push 2"), true)
+Push2::Push2 (ARDOUR::Session& s, CPDeviceIdentifier const & cpdi)
+	: MIDISurface (s, cpdi, true)
 	, _handle (0)
 	, _modifier_state (None)
 	, _splash_start (0)
 	, _current_layout (0)
 	, _previous_layout (0)
 	, _gui (0)
-	, _mode (ARDOUR::MusicalMode::IonianMajor)
+	, _mode (_("Major"))
 	, _row_interval (Fourth)
 	, _scale_root (0)
 	, _root_octave (3)
@@ -422,7 +425,7 @@ Push2::vblank ()
 int
 Push2::set_active (bool yn)
 {
-	DEBUG_TRACE (DEBUG::Push2, string_compose("Push2Protocol::set_active init with yn: '%1'\n", yn));
+	DEBUG_TRACE (DEBUG::Push2, string_compose("Push2Protocol::set_active init with yn: %1 vs %2\n", yn, active()));
 
 	if (yn == active()) {
 		return 0;
@@ -1076,7 +1079,7 @@ Push2::set_pad_note_kind (Pad& pad, const PadNoteKind kind)
 static std::bitset<128>
 mode_notes_bitset (const int               scale_root,
                    const int               octave,
-                   const ARDOUR::MusicalMode::Name mode)
+                   std::string const &     mode)
 {
 	std::bitset<128> notes_bitset;
 
@@ -1117,22 +1120,24 @@ mode_notes_bitset (const int               scale_root,
  * The returned vector has every possible MIDI note number (0 through 127
  * inclusive) that is in the mode in any octave.
  */
-static std::vector<int>
+static void
 mode_notes_vector (const int               scale_root,
                    const int               octave,
-                   const ARDOUR::MusicalMode::Name mode)
+                   std::string const &     mode,
+                   std::vector<int>&       notes)
 {
-	return ARDOUR::MusicalMode (mode).as_midi (scale_root);
+	return ARDOUR::MusicalMode (mode).as_midi (scale_root, notes);
 }
 
 void
 Push2::set_pad_scale_in_key (const int               scale_root,
                              const int               octave,
-                             const ARDOUR::MusicalMode::Name mode,
+                             std::string const &     name,
                              const NoteGridOrigin    origin,
                              const int               ideal_vertical_semitones)
 {
-	const std::vector<int> notes = mode_notes_vector (scale_root, octave, mode);
+	std::vector<int> notes;
+	mode_notes_vector (scale_root, octave, name, notes);
 
 	const int ideal_first_note = origin == Fixed ? 36 : scale_root + (12 * octave);
 
@@ -1173,7 +1178,7 @@ Push2::restore_pad_scale ()
 void
 Push2::set_pad_scale_chromatic (const int               scale_root,
                                 const int               octave,
-                                const ARDOUR::MusicalMode::Name mode,
+                                std::string const &     mode,
                                 const NoteGridOrigin    origin,
                                 const int               vertical_semitones)
 {
@@ -1209,7 +1214,7 @@ Push2::set_pad_scale_chromatic (const int               scale_root,
 void
 Push2::set_pad_scale (const int               scale_root,
                       const int               octave,
-                      const ARDOUR::MusicalMode::Name mode,
+                      std::string const &     mode,
                       const NoteGridOrigin    origin,
                       const RowInterval       row_interval,
                       const bool              inkey)

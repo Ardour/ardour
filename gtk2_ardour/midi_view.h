@@ -42,6 +42,7 @@
 #include "boundary.h"
 #include "editing.h"
 #include "region_view.h"
+#include "midi_selection.h"
 #include "midi_view_background.h"
 #include "time_axis_view_item.h"
 #include "editor_automation_line.h"
@@ -112,7 +113,7 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 
 	// inline ARDOUR::ColorMode color_mode() const { return _background->color_mode(); }
 
-	void color_handler ();
+	virtual void color_handler ();
 
 	void show_step_edit_cursor (Temporal::Beats pos);
 	void move_step_edit_cursor (Temporal::Beats pos);
@@ -230,7 +231,7 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	void replace_chord (std::vector<int> const & intervals);
 	void invert_selected_chord (bool up);
 	void drop_selected_chord (std::vector<int> const & which_notes);
-	void add_semitone_interval (int semitones);
+	void add_semitone_interval (int semitones, bool as_subcommand = false);
 
 	Temporal::Beats earliest_in_selection ();
 	void move_selection(Temporal::timecnt_t const & dx, double dy, double cumulative_dy);
@@ -241,6 +242,8 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	void select_notes (std::list<Evoral::event_id_t>, bool allow_audition);
 	void select_matching_notes (uint8_t notenum, uint16_t channel_mask, bool add, bool extend);
 	void toggle_matching_notes (uint8_t notenum, uint16_t channel_mask);
+
+	virtual bool select_notes_by_velocity (Temporal::timepos_t const & start, Temporal::timepos_t const & end, int velocity_min, int velocity_max, ARDOUR::SelectionOperation op);
 
 	/** Test if a note is within this region's range
 	 *
@@ -320,12 +323,13 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	bool maybe_set_note_range (uint8_t low, uint8_t high);
 	virtual void set_visibility_note_range (MidiViewBackground::VisibleNoteRange, bool);
 
-	typedef std::set<NoteBase*> Selection;
+	typedef SimpleMidiNoteSelection Selection;
 	Selection const & selection () const {
 		return _selection;
 	}
 	sigc::signal<void> SelectionChanged;
 
+	void notes_as_notelist (Notes& notes) const;
 	void selection_as_notelist (Notes& selected, bool allow_all_if_none_selected = false);
 	void selection_as_notevector (std::vector<std::shared_ptr<NoteType> > & selected, bool allow_all_if_none_selected = false);
 
@@ -387,6 +391,7 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 
 	void redisplay (bool view_only);
 	bool note_editable (NoteBase const *) const;
+	bool should_be_editable (NoteBase const *) const;
 
   protected:
 	friend class EditingContext;
@@ -472,7 +477,7 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	 */
 	void clear_selection_internal ();
 
-	void clear_events ();
+	virtual void clear_events ();
 	virtual void clear_ghost_events() {}
 	virtual void ghosts_model_changed() {}
 	virtual void ghosts_view_changed() {}
@@ -499,8 +504,8 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	void trim_note(NoteBase* ev, ARDOUR::MidiModel::TimeType start_delta,
 	               ARDOUR::MidiModel::TimeType end_delta);
 
-	void update_drag_selection (Temporal::timepos_t const & start, Temporal::timepos_t const & end, double y0, double y1, bool extend, bool drag_in_progress);
-	void update_vertical_drag_selection (double last_y, double y, bool extend);
+	virtual bool update_drag_selection (Temporal::timepos_t const & start, Temporal::timepos_t const & end, double y0, double y1, bool extend, bool drag_in_progress);
+	virtual void update_vertical_drag_selection (double last_y, double y, bool extend);
 
 	void add_to_selection (NoteBase*);
 	void remove_from_selection (NoteBase*);
@@ -628,6 +633,8 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 
 	bool _mouse_changed_selection;
 
+	bool _suspend_note_range_update;
+
 	Gtkmm2ext::Color _patch_change_outline;
 	Gtkmm2ext::Color _patch_change_fill;
 
@@ -699,9 +706,8 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 
 	void color_note (NoteBase*, int channel);
 	virtual bool post_paste (Temporal::timepos_t const & pos, const ::Selection& selection, PasteContext& ctx) { return false; }
-	bool show_context_menu (GdkEventButton*);
 
 	void _duplicate_notes (int times);
 	bool chord_is_selected () const;
-
+	void selection_changed ();
 };

@@ -32,12 +32,12 @@ using namespace ArdourSurface;
 using namespace US2400;
 
 static ControlProtocol*
-new_us2400_protocol (Session* s)
+new_us2400_protocol (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	US2400Protocol* mcp = 0;
 
 	try {
-		mcp = new US2400Protocol (*s);
+		mcp = new US2400Protocol (*s, cpdi);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (exception & e) {
@@ -62,15 +62,25 @@ delete_us2400_protocol (ControlProtocol* cp)
 	}
 }
 
+static const char * const protocol_name = "Tascam US2400";
+
+static std::vector<CPDeviceIdentifier>
+enumerate_us2400_protocol ()
+{
+	return {CPDeviceIdentifier (protocol_name, "Tascam", "US-2400")};
+}
+
 static ControlProtocolDescriptor us2400_descriptor = {
-	/* name       */ "Tascam US-2400",
+	/* name       */ protocol_name,
 	/* id         */ "uri://ardour.org/surfaces/us2400:0",
-	/* module     */ 0,
-	/* avilable   */ 0,
-	/* probe_port */ 0,
-	/* match usb  */ 0,
+	/* module     */ nullptr,
+	/* avilable   */ nullptr,
+	/* probe_port */ nullptr,
+	/* match usb  */ nullptr,
 	/* initialize */ new_us2400_protocol,
 	/* destroy    */ delete_us2400_protocol,
+	/* enumerate  */ enumerate_us2400_protocol,
+	/* detected   */ nullptr,
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &us2400_descriptor; }

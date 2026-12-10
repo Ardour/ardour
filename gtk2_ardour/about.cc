@@ -241,7 +241,8 @@ static const char* translators[] = {
 \n\tOlivier Humbert <trebmuh@librazik.org>\
 \n\tFrédéric Rech <fred_rech@laposte.net>\
 \n\tJulien Taverna <jujudusud@gmail.com>\
-\n\tNicolas Faure <sub26nico@laposte.net>\n"),
+\n\tNicolas Faure <sub26nico@laposte.net>\
+\n\tJean-Emmanuel Doucet <jean-emmanuel.doucet@groolot.net>\n"),
 	N_("German:\n\tKarsten Petersen <kapet@kapet.de>\
 \n\tSebastian Arnold <mail@sebastian-arnold.net>\
 \n\tRobert Schwede <schwede@ironshark.com>\
@@ -662,7 +663,7 @@ About::About ()
 
 	Gtk::Button *btn = static_cast<Gtk::Button*>(get_widget_for_response(Gtk::RESPONSE_CANCEL));
 	if (btn) {
-		btn->signal_clicked().connect(sigc::mem_fun(static_cast<Gtk::Window*>(this), &Gtk::Window::hide));
+		btn->signal_clicked().connect(sigc::mem_fun(*static_cast<Gtk::Window*>(this), &Gtk::Window::hide));
 	}
 	set_url_hook (sigc::ptr_fun(&About::launch_homepage));
 }

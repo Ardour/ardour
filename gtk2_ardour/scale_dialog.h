@@ -31,21 +31,32 @@
 
 #include "ardour_dialog.h"
 
-class ScaleDialog : public ArdourDialog
+namespace ArdourWidgets {
+	class Bracelet;
+}
+
+class ScaleBox : public Gtk::VBox
 {
   public:
-	ScaleDialog ();
-	~ScaleDialog ();
+	ScaleBox (std::string const & provider_name, bool with_remove = true);
+	~ScaleBox ();
 
-	void set (ARDOUR::MusicalKey const &);
-	ARDOUR::MusicalKey get() const;
+	void set (ARDOUR::MusicalKey const *);
+	ARDOUR::MusicalKey* get() const;
+
+	void set_tuning (ARDOUR::TuningSystem);
+	void sensitize_remove (bool);
+
+	sigc::signal<void> clear_scale;
 
   private:
 	static std::map<ARDOUR::MusicalModeType,std::string> type_string_map;
 	static std::map<std::string,ARDOUR::MusicalModeType> string_type_map;
 	static void fill_maps ();
 
-	ARDOUR::MusicalKey _key;
+	std::string provider;
+	ARDOUR::TuningSystem _tuning;
+	std::unique_ptr<ARDOUR::MusicalKey> _key;
 
 	struct StepEntry : public Gtk::Entry {
 		StepEntry (int idx) : index (idx) {}
@@ -57,7 +68,7 @@ class ScaleDialog : public ArdourDialog
 	Gtk::Label name_label;
 	Gtk::HBox type_box;
 	Gtk::Label type_label;
-	Gtk::Entry name_entry;
+	Gtk::Label tuning_label;
 	Gtk::Adjustment step_adjustment;
 	Gtk::Label steps_label;
 	Gtk::SpinButton step_spinner;
@@ -67,14 +78,37 @@ class ScaleDialog : public ArdourDialog
 	Gtk::Label scala_label;
 	Gtk::FileChooserButton scala_file_button;
 	Gtk::Button clear_button;
+	Gtk::Label clear_label;
 
-	ArdourWidgets::ArdourDropdown culture_dropdown;
+	ArdourWidgets::ArdourDropdown tuning_dropdown;
 	ArdourWidgets::ArdourDropdown root_dropdown;
 	ArdourWidgets::ArdourDropdown mode_dropdown;
 	Gtk::HBox root_mode_box;
 	Gtk::VBox named_scale_box;
+	bool ignore_set;
+	bool allow_remove;
+
+	ArdourWidgets::Bracelet* bracelet;
 
 	void pack_steps ();
-	void fill_dropdowns (ARDOUR::MusicalModeCulture);
+	void fill_dropdowns (ARDOUR::TuningSystem);
 	void set_type (ARDOUR::MusicalModeType);
+	void mode_changed ();
+
+	ARDOUR::MusicalKey* twelvetone_get() const;
+	void                twelvetone_set (ARDOUR::MusicalKey const &);
+};
+
+class ScaleDialog : public ArdourDialog
+{
+   public:
+	ScaleDialog (std::string const & provider_name);
+
+	void set (ARDOUR::MusicalKey const * key) { box.set (key); }
+	ARDOUR::MusicalKey* get() const { return box.get(); }
+	void set_tuning (ARDOUR::TuningSystem ts) { box.set_tuning (ts); }
+	void sensitize_remove (bool yn) { box.sensitize_remove (yn); };
+
+  protected:
+	ScaleBox box;
 };

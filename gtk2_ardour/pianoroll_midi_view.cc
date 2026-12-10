@@ -25,7 +25,6 @@
 #include "gtkmm2ext/utils.h"
 
 #include "canvas/box.h"
-#include "canvas/button.h"
 #include "canvas/canvas.h"
 #include "canvas/debug.h"
 #include "canvas/text.h"
@@ -42,6 +41,7 @@
 #include "note.h"
 #include "ui_config.h"
 #include "velocity_display.h"
+#include "verbose_cursor.h"
 
 #include "pbd/i18n.h"
 
@@ -96,8 +96,8 @@ PianorollMidiView::PianorollMidiView (std::shared_ptr<ARDOUR::MidiTrack> mt,
 	 * events for the current_item.
 	 */
 
-	event_rect->Event.connect ([this] (GdkEvent* ev) { return midi_canvas_group_event (ev); });
-	parent.Event.connect ([this] (GdkEvent* ev) { return midi_canvas_group_event (ev); });
+	er_connection = event_rect->Event.connect ([this] (GdkEvent* ev) { return midi_canvas_group_event (ev); });
+	parent_connection = parent.Event.connect ([this] (GdkEvent* ev) { return midi_canvas_group_event (ev); });
 
 	_note_group->raise_to_top ();
 
@@ -108,6 +108,12 @@ PianorollMidiView::PianorollMidiView (std::shared_ptr<ARDOUR::MidiTrack> mt,
 
 PianorollMidiView::~PianorollMidiView ()
 {
+	delete _start_boundary_rect;
+	delete _end_boundary_rect;
+
+	er_connection.disconnect ();
+	parent_connection.disconnect ();
+
 	for (auto & [param,lane] : automation_map) {
 		delete lane;
 	}
@@ -124,10 +130,11 @@ PianorollMidiView::midi_canvas_group_event (GdkEvent* ev)
 
 	EC_LOCAL_TEMPO_SCOPE_ARG (_editing_context);
 
-	/* Let MidiView do its thing */
-
-	if (MidiView::midi_canvas_group_event (ev)) {
-		return true;
+	if (ev->type != GDK_MOTION_NOTIFY || (active_automation_parameter.type() == NullAutomation)) {
+		/* Let MidiView do its thing */
+		if (MidiView::midi_canvas_group_event (ev)) {
+			return true;
+		}
 	}
 
 	return _editing_context.canvas_bg_event (ev, event_rect);
@@ -194,9 +201,14 @@ PianorollMidiView::scroll (GdkEventScroll* ev)
 			return true;
 		}
 		if (Keyboard::modifier_state_equals (ev->state, Keyboard::PrimaryModifier)) {
-			_editing_context.reset_zoom (_editing_context.get_current_zoom() / 2);
+			_editing_context.temporal_zoom_step_mouse_focus (false);
 			return true;
 		}
+        if (!UIConfiguration::instance().get_scroll_velocity_editing ()) {
+            if (_midi_context.scroll (ev)) {
+                return true;
+            }
+        }
 		break;
 	case GDK_SCROLL_DOWN:
 		if (Keyboard::modifier_state_equals (ev->state, Keyboard::ScrollHorizontalModifier)) {
@@ -204,9 +216,14 @@ PianorollMidiView::scroll (GdkEventScroll* ev)
 			return true;
 		}
 		if (Keyboard::modifier_state_equals (ev->state, Keyboard::PrimaryModifier)) {
-			_editing_context.reset_zoom (_editing_context.get_current_zoom() * 2);
+			_editing_context.temporal_zoom_step_mouse_focus (true);
 			return true;
 		}
+        if (!UIConfiguration::instance().get_scroll_velocity_editing ()) {
+            if (_midi_context.scroll (ev)) {
+                return true;
+            }
+        }
 		break;
 	default:
 		break;
@@ -263,6 +280,9 @@ PianorollMidiView::ghosts_model_changed ()
 		lane->velocity_display->clear();
 		for (auto & ev : _events) {
 			lane->velocity_display->add_note (ev.second);
+			if (ev.second->selected ()) {
+				lane->velocity_display->note_selected (ev.second);
+			}
 		}
 	}
 }
@@ -323,6 +343,61 @@ PianorollMidiView::update_hit (Hit* h)
 	}
 }
 
+
+bool
+PianorollMidiView::update_drag_selection(timepos_t const & start, timepos_t const & end, double gy0, double gy1, bool extend, bool drag_in_progress)
+{
+    Pianoroll* p = static_cast<Pianoroll*>(&_editing_context);
+
+    if (p->editing_policy () == Pianoroll::ActiveView) {
+        return MidiView::update_drag_selection (start, end, gy0, gy1, extend, drag_in_progress);
+    } else if (p->editing_policy () == Pianoroll::AllViews) {
+        bool ret = false;
+        for (auto & [region,view] : p->get_region_view_map ()) {
+            if (view->MidiView::update_drag_selection (start, end, gy0, gy1, extend, drag_in_progress)) {
+                ret = true;
+            }
+		}
+        return ret;
+    }
+
+    return false;
+}
+
+void
+PianorollMidiView::update_vertical_drag_selection (double y1, double y2, bool extend)
+{
+    Pianoroll* p = static_cast<Pianoroll*>(&_editing_context);
+
+    if (p->editing_policy () == Pianoroll::ActiveView) {
+        MidiView::update_vertical_drag_selection (y1, y2, extend);
+    } else if (p->editing_policy () == Pianoroll::AllViews) {
+        for (auto & [region,view] : p->get_region_view_map ()) {
+            view->MidiView::update_vertical_drag_selection (y1, y2, extend);
+		}
+    }
+}
+
+bool
+PianorollMidiView::select_notes_by_velocity (Temporal::timepos_t const & start, Temporal::timepos_t const & end, int velocity_min, int velocity_max, ARDOUR::SelectionOperation op)
+{
+    Pianoroll* p = static_cast<Pianoroll*>(&_editing_context);
+
+    if (p->editing_policy () == Pianoroll::ActiveView) {
+        return MidiView::select_notes_by_velocity (start, end, velocity_min, velocity_max, op);
+    } else if (p->editing_policy () == Pianoroll::AllViews) {
+        bool ret = false;
+        for (auto & [region,view] : p->get_region_view_map ()) {
+            if (view->MidiView::select_notes_by_velocity (start, end, velocity_min, velocity_max, op)) {
+                ret = true;
+            }
+		}
+        return ret;
+    }
+
+    return false;
+}
+
 void
 PianorollMidiView::swap_automation_channel (int new_channel)
 {
@@ -348,6 +423,16 @@ PianorollMidiView::swap_automation_channel (int new_channel)
 	for (auto const & p : new_params) {
 		add_automation_lane (p, **par);
 		++par;
+	}
+}
+
+void
+PianorollMidiView::color_handler()
+{
+	MidiView::color_handler ();
+	AutomationLane* lane = automation_lane_by_param (MidiVelocityAutomation);
+	if (lane) {
+		lane->velocity_display->set_colors ();
 	}
 }
 
@@ -409,13 +494,11 @@ void
 PianorollMidiView::set_active_automation (Evoral::Parameter const & param)
 {
 	AutomationLane* lane;
-	PointSelection empty;
 
 	if (active_automation_parameter.type() != NullAutomation) {
 		lane = automation_lane_by_param (active_automation_parameter);
 		if (lane && lane->line) {
 			lane->line->track_exited ();
-			lane->line->set_selected_points (empty);
 		}
 	}
 
@@ -425,6 +508,22 @@ PianorollMidiView::set_active_automation (Evoral::Parameter const & param)
 	if (lane && lane->line) {
 		lane->line->track_entered ();
 	}
+
+	_editing_context.verbose_cursor().set ("");
+	hide_verbose_cursor();
+}
+
+void
+PianorollMidiView::clear_automation_lane (Evoral::Parameter const & param)
+{
+	AutomationLane* lane = automation_lane_by_param (param);
+	if (!lane) {
+		return;
+	}
+
+	editing_context().begin_reversible_command (_("Clear automation"));
+	lane->line->clear ();
+	editing_context().commit_reversible_command ();
 }
 
 void
@@ -547,7 +646,6 @@ PianorollMidiView::AutomationLane::~AutomationLane()
 {
 	/* line is managed via a shared_ptr */
 	delete velocity_display;
-	/* we do not own the velocity display */
 }
 
 void
@@ -573,10 +671,10 @@ PianorollMidiView::AutomationLane::set_height (double h)
 void
 PianorollMidiView::point_selection_changed ()
 {
-	AutomationLane* lane = automation_lane_by_param (active_automation_parameter);
-
-	if (lane && lane->line) {
-		lane->line->set_selected_points (_editing_context.get_selection().points);
+	for (auto & [param,lane] : automation_map) {
+		if (lane->line) {
+			lane->line->set_selected_points (_editing_context.get_selection().points);
+		}
 	}
 }
 
@@ -584,6 +682,12 @@ void
 PianorollMidiView::clear_selection ()
 {
 	MidiView::clear_note_selection ();
+	clear_point_selection();
+}
+
+void
+PianorollMidiView::clear_point_selection ()
+{
 	PointSelection empty;
 
 	for (auto & [param,lane] : automation_map) {
@@ -591,6 +695,8 @@ PianorollMidiView::clear_selection ()
 			lane->line->set_selected_points (empty);
 		}
 	}
+
+    _editing_context.get_selection().clear_points ();
 }
 
 void
@@ -722,6 +828,8 @@ PianorollMidiView::cut_copy_points (Editing::CutCopyOp op, timepos_t const & ear
 			al->erase (selected_point->model ());
 		}
 
+		clear_point_selection ();
+
 		/* Thaw the lists and add undo records for them */
 		for (Lists::iterator i = lists.begin(); i != lists.end(); ++i) {
 			std::shared_ptr<AutomationList> al = i->first;
@@ -802,4 +910,18 @@ PianorollMidiView::get_selectables (Evoral::Parameter const & param, Temporal::t
 	}
 
 	return lane->line->get_selectables (start, end, x, y, results, within);
+}
+
+void
+PianorollMidiView::clear_events ()
+{
+	if (_start_boundary_rect) {
+		_note_group->remove (_start_boundary_rect);
+	}
+
+	if (_end_boundary_rect) {
+		_note_group->remove (_end_boundary_rect);
+	}
+
+	MidiView::clear_events ();
 }

@@ -153,7 +153,7 @@ RecorderUI::RecorderUI ()
 	_meter_area.set_spacing (0);
 	_meter_area.pack_start (_meter_table, true, true);
 	_meter_area.signal_size_request().connect (sigc::mem_fun (*this, &RecorderUI::meter_area_size_request));
-	_meter_area.signal_size_allocate ().connect (mem_fun (this, &RecorderUI::meter_area_size_allocate));
+	_meter_area.signal_size_allocate ().connect (mem_fun (*this, &RecorderUI::meter_area_size_allocate));
 	_meter_scroller.add (_meter_area);
 	_meter_scroller.set_policy (POLICY_AUTOMATIC, POLICY_AUTOMATIC);
 
@@ -537,6 +537,10 @@ RecorderUI::parameter_changed (string const& p)
 		} else {
 			_rec_group_tabs->hide ();
 		}
+	} else if (p == "extra-ui-extents-time") {
+		if (_session) {
+			gui_extents_changed ();
+		}
 	}
 }
 
@@ -601,8 +605,8 @@ RecorderUI::start_updating ()
 
 	/* MIDI */
 	for (PortManager::MIDIInputPorts::const_iterator i = mip.begin (); i != mip.end (); ++i) {
-		string pn = AudioEngine::instance()->get_pretty_name_by_name (i->first);
-		if (PortManager::port_is_control_only (pn)) {
+		string pn = AudioEngine::instance()->get_hardware_port_name_by_name (i->first);
+		if (PortManager::port_is_control_only (pn.empty () ? i->first : pn)) {
 			continue;
 		}
 		_input_ports[i->first] = std::shared_ptr<RecorderUI::InputPort> (new InputPort (i->first, DataType::MIDI, this, _vertical));

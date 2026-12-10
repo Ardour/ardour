@@ -28,11 +28,12 @@ WITH_NLS=1
 X42PLUGINS="x42-autotune x42-midifilter x42-stereoroute setBfree x42-avldrums x42-limiter x42-tuner"
 CURLOPT="-s -S --retry-connrefused --retry 3"
 
-: ${HARRISONCHANNELSTRIP=harrison_channelstrip}
+. ../define_versions.sh
+
+: ${HARRISONCHANNELSTRIP=harrison_channelstrip${major_version}}
 : ${HARRISONLV2=harrison_lv2s-n}
 : ${HARRISONDSPURL=https://builder.harrisonconsoles.com/pub/dsp}
 
-. ../define_versions.sh
 
 while [ $# -gt 0 ] ; do
 	echo "arg = $1"
@@ -93,6 +94,7 @@ while [ $# -gt 0 ] ; do
 
 	--noharvid) shift ;;
 	--nostrip) STRIP= ; shift ;;
+	--clean) CLEANBUILD=1 ; shift ;;
 	--sysdeps) PRINT_SYSDEPS=1; shift ;;
 	--no-nls) WITH_NLS= ; shift ;;
 	--nls) WITH_NLS=1 ; shift ;;
@@ -154,6 +156,7 @@ LuaScripts=$Shared/scripts
 MediaClips=$Shared/media
 WebSurfaces=$Shared/web_surfaces
 MackieControl=$Shared/mcp
+US2400=$Shared/us2400
 OSC=$Shared/osc
 Themes=$Shared/themes
 
@@ -188,6 +191,7 @@ mkdir -p $MidiMaps
 mkdir -p $ExportFormats
 mkdir -p $Etc
 mkdir -p $MackieControl
+mkdir -p $US2400
 mkdir -p $OSC
 mkdir -p $Themes
 
@@ -213,6 +217,20 @@ env="$env<key>DYLIB_FALLBACK_LIBRARY_PATH</key><string>/usr/local/lib:/opt/lib</
 env="<key>LSEnvironment</key><dict>$env<key>ARDOUR_BUNDLED</key><string>true</string></dict>"
 
 
+# generate the list of localizations for the plist
+LOCALIZATIONS=""
+if test x$WITH_NLS != x ; then
+	echo -n "Generating localization list: "
+	for lang_mo in ../../gtk2_ardour/po/*.mo ; do
+		echo -n "$lang_mo "
+		lang=$(basename $lang_mo)
+		lang=${lang%.mo}
+		LOCALIZATIONS="$LOCALIZATIONS\n		<string>$lang</string>"
+	done
+else
+	LOCALIZATIONS="\n		<string>en</string>"
+fi
+
 # edit plist
 sed -e "s?@ENV@?$env?g" \
     -e "s?@VERSION@?$release_version?g" \
@@ -220,7 +238,8 @@ sed -e "s?@ENV@?$env?g" \
     -e "s?@IDBASE@?$BUNDLE_ID_BASE?g" \
     -e "s?@IDSUFFIX@?$EXECUTABLE?g" \
     -e "s?@BUNDLENAME@?$BUNDLENAME?g" \
-    -e "s?@EXECUTABLE@?$EXECUTABLE?g" < Info.plist.in > Info.plist
+    -e "s?@EXECUTABLE@?$EXECUTABLE?g" \
+	-e "s?@LOCALIZATIONS@?$LOCALIZATIONS?g" < Info.plist.in > Info.plist
 # and plist strings
 sed -e "s?@APPNAME@?$appname?" \
     -e "s?@ENV@?$env?g" \
@@ -273,7 +292,7 @@ if test x$WITH_NLS != x ; then
 	echo "I hope you remembered to run waf i18n"
 	LINGUAS=
 
-	for pkg in gtk2_ardour libs/ardour libs/gtkmm2ext lib/tk/ytk  ; do
+	for pkg in gtk2_ardour libs/ardour libs/gtkmm2ext libs/tk/ytk  ; do
 		files=`find ../../$pkg -not -path "*/appdata/*" -name "*.mo"`
 
 		#
@@ -405,6 +424,15 @@ rm $MediaClips/wscript
 for x in $BUILD_ROOT/../share/mcp/*.device $BUILD_ROOT/../share/mcp/*.profile ; do
 	cp "$x" $MackieControl
 done
+
+# US2400 data
+# got to be careful with names here
+for x in $BUILD_ROOT/../share/us2400/*.device $BUILD_ROOT/../share/us2400/*.profile ; do
+	cp "$x" $US2400
+done
+
+# Chord data
+cp $BUILD_ROOT/../share/chords.txt $Shared
 
 # OSC data
 # got to be careful with names here
@@ -616,6 +644,9 @@ for exe in $executables; do
 	if test "x$changes" != "x" ; then
 		install_name_tool $changes $EXE
 	fi
+	if [ x$DEBUG = xT ]; then
+		dsymutil $EXE
+	fi
 done
 
 echo "Fixing up library names ..."
@@ -657,6 +688,11 @@ for libdir in $Frameworks $Surfaces $Panners $Backends $Frameworks/LV2/* $GTK_EN
 
 		base=`basename $dylib`
 		install_name_tool -id @executable_path/../lib$libbase/$base $dylib
+
+		if [ x$DEBUG = xT ]; then
+			dsymutil $dylib
+		fi
+
 	done
 done
 
@@ -914,6 +950,9 @@ if test -n "$MIXBUS"; then
 fi
 ################################################################################
 
+if test -n "$CLEANBUILD"; then
+	rm -rf $BUILD_ROOT
+fi
 
 ##### App Signing ##############################################################
 

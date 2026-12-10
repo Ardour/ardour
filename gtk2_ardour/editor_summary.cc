@@ -70,7 +70,6 @@ EditorSummary::EditorSummary (Editor& e)
 	  _toolbar_width(0),
 	  _toolbar_height(0)
 {
-	CairoWidget::use_nsglview (UIConfiguration::instance().get_nsgl_view_mode () == NSGLHiRes);
 	add_events (Gdk::POINTER_MOTION_MASK|Gdk::KEY_PRESS_MASK|Gdk::KEY_RELEASE_MASK|Gdk::ENTER_NOTIFY_MASK|Gdk::LEAVE_NOTIFY_MASK);
 	set_can_focus ();
 
@@ -87,6 +86,8 @@ EditorSummary::parameter_changed (string p)
 {
 
 	if (p == "color-regions-using-track-color") {
+		set_background_dirty ();
+	} else if (p == "extra-ui-extents-time") {
 		set_background_dirty ();
 	}
 }
@@ -530,7 +531,6 @@ EditorSummary::on_button_press_event (GdkEventButton* ev)
 
 		_zoom_trim_position = get_position (ev->x, ev->y);
 		_zoom_trim_dragging = true;
-		_editor._dragging_playhead = true;
 		_editor.set_follow_playhead (false);
 
 		if (suspending_editor_updates ()) {
@@ -554,7 +554,6 @@ EditorSummary::on_button_press_event (GdkEventButton* ev)
 		/* start a move+zoom drag */
 		get_editor (&_pending_editor_x, &_pending_editor_y);
 		_pending_editor_changed = false;
-		_editor._dragging_playhead = true;
 		_editor.set_follow_playhead (false);
 
 		_move_dragging = true;
@@ -770,6 +769,10 @@ EditorSummary::on_motion_notify_event (GdkEventMotion* ev)
 
 		if (_zoom_trim_position == LEFT) {
 			xr.first += dx;
+			/* prevent from moving once we've reached the right edge of the view rect */
+			if (xr.first > xr.second) {
+				xr.first = xr.second;
+			}
 		} else if (_zoom_trim_position == RIGHT) {
 
 			/* zoom-behavior-tweaks: protect the right edge from expanding beyond the edge */
@@ -800,7 +803,6 @@ EditorSummary::on_button_release_event (GdkEventButton* ev)
 
 	_move_dragging = false;
 	_zoom_trim_dragging = false;
-	_editor._dragging_playhead = false;
 	_editor.set_follow_playhead (_old_follow_playhead, false);
 
 	if (was_suspended && _pending_editor_changed) {
@@ -862,7 +864,7 @@ EditorSummary::on_scroll_event (GdkEventScroll* ev)
 			} else if (Keyboard::modifier_state_contains (ev->state, Keyboard::TertiaryModifier) && !user_needs_to_buy_a_proper_mouse) {
 				x -= 1;
 			} else {
-				_editor.scroll_left_half_page ();
+				_editor.scroll_left_step ();
 				return true;
 			}
 			break;
@@ -874,7 +876,7 @@ EditorSummary::on_scroll_event (GdkEventScroll* ev)
 			} else if (Keyboard::modifier_state_contains (ev->state, Keyboard::TertiaryModifier) && !user_needs_to_buy_a_proper_mouse) {
 				x += 1;
 			} else {
-				_editor.scroll_right_half_page ();
+				_editor.scroll_right_step ();
 				return true;
 			}
 			break;

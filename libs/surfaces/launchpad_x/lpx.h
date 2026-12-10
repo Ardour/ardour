@@ -25,10 +25,6 @@
 #include <list>
 #include <set>
 
-#ifdef COMPILER_MSVC
-#define _WINSOCKAPI_
-#endif
-
 #include <libusb.h>
 
 #define ABSTRACT_UI_EXPORTS
@@ -100,7 +96,7 @@ class LaunchPadX : public MIDISurface
 	bool light_logo();
 	void all_pads_out ();
 
-	LaunchPadX (ARDOUR::Session&);
+	LaunchPadX (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const &);
 	~LaunchPadX ();
 
 	static bool available ();

@@ -59,7 +59,6 @@ private:
 	Gtk::Adjustment* _ltc_volume_adjustment;
 	BoolOption* _ltc_send_continuously;
 	BoolOption* _plugin_prefer_inline;
-	BoolOption* _cairo_image_surface;
 	TransportMastersWidget _transport_masters_widget;
 
 	PBD::ScopedConnection parameter_change_connection;
@@ -69,13 +68,6 @@ private:
 	void show_transport_masters ();
 
 	void reset_clip_library_dir ();
-
-	EntryOption* mrl_option;
-	EntryOption* mru_option;
-	std::string get_default_lower_midi_note ();
-	bool set_default_lower_midi_note (std::string);
-	std::string get_default_upper_midi_note ();
-	bool set_default_upper_midi_note (std::string);
 
 	/* plugin actions */
 	void plugin_scan_refresh ();
@@ -88,5 +80,3 @@ private:
 	void clear_au_blacklist ();
 	void edit_vst_path (std::string const&, std::string const&, sigc::slot<std::string>, sigc::slot<bool, std::string>);
 };
-
-

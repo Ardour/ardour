@@ -30,9 +30,8 @@
 #include "widgets/ardour_dropdown.h"
 #include "widgets/slider_controller.h"
 
-#include "stripable_colorpicker.h"
+#include "ardour_ui.h"
 #include "luadialog.h"
-#include "public_editor.h"
 #include "splash.h"
 #include "ui_config.h"
 #include "utils.h"
@@ -386,11 +385,13 @@ public:
 		: LuaDialogWidget (key, title)
 		, _rv (0)
 	{
+		std::map<std::string, Gtk::RadioButton*> keysort;
 		for (luabridge::Iterator i (values); !i.isNil (); ++i) {
 			if (!i.key ().isString ())  { continue; }
 			std::string key = i.key ().cast<std::string> ();
 			Gtk::RadioButton* rb = Gtk::manage (new Gtk::RadioButton (_group, key));
 			_hbox.pack_start (*rb);
+			keysort[key] = rb;
 			luabridge::LuaRef* ref = new luabridge::LuaRef (i.value ());
 			_refs.push_back (ref);
 			if (!_rv) { _rv = ref; }
@@ -401,6 +402,10 @@ public:
 			if (key == dflt) {
 				rb->set_active ();
 			}
+		}
+		int pos = 0;
+		for (auto const& [k, v] : keysort) {
+			_hbox.reorder_child (*v, pos++);
 		}
 	}
 
@@ -800,7 +805,7 @@ Dialog::Dialog (std::string const& title, luabridge::LuaRef lr)
 	Gtk::Table* table = Gtk::manage (new Gtk::Table ());
 	table->set_col_spacings (20);
 	table->set_row_spacings (8);
-	table->signal_size_request ().connect (sigc::mem_fun (this, &Dialog::table_size_request));
+	table->signal_size_request ().connect (sigc::mem_fun (*this, &Dialog::table_size_request));
 
 	_scroller.set_shadow_type(Gtk::SHADOW_NONE);
 	_scroller.set_border_width(0);
@@ -872,7 +877,7 @@ Dialog::run (lua_State *L)
 void
 Dialog::table_size_request (Gtk::Requisition* req)
 {
-	int h = Gtkmm2ext::physical_screen_height (PublicEditor::instance ().current_toplevel()->get_window());
+	int h = Gtkmm2ext::physical_screen_height (ARDOUR_UI::instance()->main_window().get_window());
 
 	int max_height = std::max (400., std::min (768.0 * UIConfiguration::instance().get_ui_scale(), h * .7));
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ArdourMIDIBindings version="1.0.0" name="AKAI MPKmini">
+<ArdourMIDIBindings version="1.0.0" name="MPKmini" manufacturer="Akai">
 
 <!-- MMC MIDI Mapping for Akai MPKmini -->
 <!-- 2015-01-23 Robert Schneider (robert.schneider@aramar.de) -->
@@ -9,7 +9,7 @@
 <!-- It will map pads and knobs to channel 16 -->
 <!-- Press the "PROG CHANGE" button to switch pads into PGM mode -->
 
-	<DeviceInfo bank-size="6" motorised="no"/>
+	<DeviceInfo bank-size="6" motorized="no"/>
 
 <!-- Knobs mapped to Ardour Faders - Control Bank A  -->
 

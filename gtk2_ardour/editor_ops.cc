@@ -92,6 +92,7 @@
 #include "audio_time_axis.h"
 #include "automation_line.h"
 #include "automation_time_axis.h"
+#include "chord_box.h"
 #include "control_point.h"
 #include "debug.h"
 #include "editing.h"
@@ -106,6 +107,7 @@
 #include "interthread_progress_window.h"
 #include "item_counts.h"
 #include "keyboard.h"
+#include "midi_inspector.h"
 #include "midi_region_view.h"
 #include "mixer_ui.h"
 #include "mixer_strip.h"
@@ -114,6 +116,7 @@
 #include "paste_context.h"
 #include "patch_change_dialog.h"
 #include "pianoroll_window.h"
+#include "quantize_dialog.h"
 #include "region_gain_line.h"
 #include "route_time_axis.h"
 #include "selection.h"
@@ -557,7 +560,8 @@ Editor::nudge_forward (bool next, bool force_playhead)
 		}
 	} else if (!force_playhead && !selection->points.empty()) {
 		bool in_command = false;
-		for (auto const& pt : selection->points) {
+		for (std::list<ControlPoint*>::reverse_iterator i = selection->points.rbegin (); i != selection->points.rend (); ++i) {
+			ControlPoint* pt = *i;
 			std::shared_ptr<ARDOUR::AutomationList> alist = pt->line ().the_list ();
 			AutomationList::iterator m = pt->model ();
 			AutomationList::iterator n = m;
@@ -937,7 +941,7 @@ Editor::build_region_boundary_cache ()
 						rpos = r->position();
 						break;
 					case End:
-						rpos = r->end();
+						rpos = r->end_position();
 						break;
 					case SyncPoint:
 						rpos = r->sync_position ();
@@ -986,7 +990,7 @@ Editor::find_next_region (timepos_t const & pos, RegionPoint point, int32_t dir,
 			break;
 
 		case End:
-			rpos = r->end ();
+			rpos = r->end_position ();
 			break;
 
 		case SyncPoint:
@@ -1764,6 +1768,42 @@ Editor::scroll_up_one_track (bool skip_child_views)
 	return false;
 }
 
+
+bool
+Editor::scroll_to_track_at_y (double y, bool skip_child_views)
+{
+	for (TrackViewList::iterator t = track_views.begin(); t != track_views.end(); ++t) {
+
+		if ((*t)->hidden()) {
+			continue;
+		}
+
+		/* find the trackview that crosses y
+		 *
+		 * Note that covers_y_position() is recursive and includes child views
+		 */
+		std::pair<TimeAxisView*,double> res = (*t)->covers_y_position (y);
+
+		if (res.first) {
+
+			if (!skip_child_views) {
+				/* move to the top of the automation track if one crosses y */
+
+				ensure_time_axis_view_is_visible (*res.first, true);
+				return true;
+			}
+
+			/* otherwise to the top of the track */
+
+			ensure_time_axis_view_is_visible (**t, true);
+			return true;
+		}
+
+	}
+
+	return false;
+}
+
 /* ZOOM */
 
 void
@@ -1836,8 +1876,8 @@ Editor::get_selection_extents (timepos_t &start, timepos_t &end) const
 				start = (*i)->region()->position();
 			}
 
-			if ((*i)->region()->end() > end) {
-				end = (*i)->region()->end();
+			if ((*i)->region()->end_position() > end) {
+				end = (*i)->region()->end_position();
 			}
 		}
 
@@ -2099,7 +2139,7 @@ Editor::add_locations_from_region ()
 
 		std::shared_ptr<Region> region = (*i)->region ();
 
-		Location *location = new Location (*_session, region->position(), region->end(), region->name(), Location::IsRangeMarker);
+		Location *location = new Location (*_session, region->position(), region->end_position(), region->name(), Location::IsRangeMarker);
 
 		_session->locations()->add (location, true);
 		commit = true;
@@ -2456,7 +2496,7 @@ Editor::cut_copy_section (ARDOUR::SectionOperation const op)
 			break;
 		case SectionSelectRetainAndMovePlayhead:
 			_session->request_locate (op != CutPasteSection ? to_end.samples (): to.samples ());
-			/* fallthrough */
+			[[fallthrough]];
 		case SectionSelectRetain:
 			if (op == CutPasteSection || to < end) {
 				selection->set (to, to_end);
@@ -2886,8 +2926,8 @@ Editor::play_selected_region ()
 		if ((*i)->region()->position() < start) {
 			start = (*i)->region()->position();
 		}
-		if ((*i)->region()->end() > end) {
-			end = (*i)->region()->end();
+		if ((*i)->region()->end_position() > end) {
+			end = (*i)->region()->end_position();
 		}
 	}
 
@@ -3281,7 +3321,7 @@ Editor::separate_under_selected_regions ()
 		}
 
 		//Partition on the region bounds
-		playlist->partition ((*rl)->position().decrement(), (*rl)->end(), true);
+		playlist->partition ((*rl)->position().decrement(), (*rl)->end_position(), true);
 
 		//Re-add region that was just removed due to the partition operation
 		playlist->add_region ((*rl), (*rl)->position());
@@ -3733,8 +3773,8 @@ Editor::trim_region (bool front)
 			delta = where.distance (region->position());
 			region->trim_front (where);
 		} else {
-			old_pos = region->end();
-			delta = region->end().distance (where);
+			old_pos = region->end_position();
+			delta = region->end_position().distance (where);
 			region->trim_end (where);
 		}
 
@@ -3884,7 +3924,7 @@ Editor::trim_to_region(bool forward)
 				continue;
 			}
 
-			region->trim_front (next_region->end());
+			region->trim_front (next_region->end_position());
 			arv->region_changed (ARDOUR::bounds_change);
 		}
 
@@ -5942,7 +5982,6 @@ Editor::apply_filter (Filter& filter, string command, ProgressReporter* progress
 	CursorRAII cr (*this, _cursors->wait);
 	bool in_command = false;
 
-	int n = 0;
 	int const N = rs.size ();
 
 	for (RegionSelection::iterator r = rs.begin(); r != rs.end(); ) {
@@ -6004,7 +6043,6 @@ Editor::apply_filter (Filter& filter, string command, ProgressReporter* progress
 		}
 
 		r = tmp;
-		++n;
 	}
 
 	if (in_command) {
@@ -6106,7 +6144,7 @@ Editor::set_gain_envelope_visibility ()
 	for (TrackViewList::iterator i = track_views.begin(); i != track_views.end(); ++i) {
 		AudioTimeAxisView* v = dynamic_cast<AudioTimeAxisView*>(*i);
 		if (v) {
-			v->audio_view()->foreach_regionview (sigc::mem_fun (this, &Editor::set_region_gain_visibility));
+			v->audio_view()->foreach_regionview (sigc::mem_fun (*this, &Editor::set_region_gain_visibility));
 		}
 	}
 }
@@ -6459,7 +6497,7 @@ Editor::fade_range ()
 void
 Editor::set_fade_length (bool in)
 {
-	RegionSelection rs = get_regions_from_selection_and_entered ();
+	RegionSelection rs = get_regions_from_selection_and_edit_point ();
 
 	if (rs.empty()) {
 		return;
@@ -6473,24 +6511,21 @@ Editor::set_fade_length (bool in)
 	timecnt_t len;
 	char const * cmd;
 
-	if (pos > rv->region()->last_sample() || pos < rv->region()->first_sample()) {
-		/* edit point is outside the relevant region */
-		return;
-	}
-
 	if (in) {
 		if (pos <= rv->region()->position()) {
-			/* can't do it */
-			return;
+			/* min fade-in length */
+			len = timecnt_t (0);
+		} else {
+			len = rv->region()->position().distance (pos);
 		}
-		len = rv->region()->position().distance (pos);
 		cmd = _("set fade in length");
 	} else {
 		if (pos >= rv->region()->last_sample()) {
-			/* can't do it */
-			return;
+			/* min fade-out length */
+			len = timecnt_t (0);
+		} else {
+			len = pos.distance (rv->region()->nt_last());
 		}
-		len = pos.distance (rv->region()->nt_last());
 		cmd = _("set fade out length");
 	}
 
@@ -7156,7 +7191,7 @@ Editor::set_tempo_from_region ()
 
 	RegionView* rv = rs.front();
 
-	define_one_bar (rv->region()->position(), rv->region()->end(), _("region"));
+	define_one_bar (rv->region()->position(), rv->region()->end_position(), _("region"));
 }
 
 void
@@ -7430,7 +7465,7 @@ Editor::split_region_at_points (std::shared_ptr<Region> r, AnalysisFeatureList& 
 	PropertyList plist (r->derive_properties ());
 
 	plist.add (ARDOUR::Properties::start, r->start() + pos);
-	plist.add (ARDOUR::Properties::length, (r->position() + pos).distance (r->end()));
+	plist.add (ARDOUR::Properties::length, (r->position() + pos).distance (r->end_position()));
 	plist.add (ARDOUR::Properties::name, new_name);
 	plist.add (ARDOUR::Properties::layer, 0);
 
@@ -9525,7 +9560,21 @@ Editor::temporal_zoom_extents ()
 void
 Editor::edit_region_in_dedicated_window ()
 {
-	selection->foreach_regionview (&RegionView::show_region_editor);
+	AudioRegionView* arv = nullptr;
+
+	for (auto & r : selection->regions) {
+		if (!arv && (arv = dynamic_cast<AudioRegionView*> (r))) {
+			break;
+		}
+		if (dynamic_cast<MidiRegionView*> (r)) {
+			pianoroll_edit ();
+			return;
+		}
+	}
+
+	if (arv) {
+		arv->show_region_editor ();
+	}
 }
 
 void
@@ -9587,4 +9636,64 @@ Editor::find_and_display_track ()
 	if (stv) {
 		ensure_time_axis_view_is_visible (*stv, true);
 	}
+}
+
+void
+Editor::replace_chord (std::vector<int> intervals)
+{
+	for (auto & rv : selection->regions) {
+		MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv);
+		if (mrv) {
+			mrv->replace_chord (intervals);
+		}
+	}
+}
+
+void
+Editor::invert_selected_chord (bool up)
+{
+	for (auto & rv : selection->regions) {
+		MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv);
+		if (mrv) {
+			mrv->invert_selected_chord (up);
+		}
+	}
+}
+
+void
+Editor::drop_selected_chord (std::vector<int> which_notes)
+{
+	for (auto & rv : selection->regions) {
+		MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv);
+		if (mrv) {
+			mrv->drop_selected_chord (which_notes);
+		}
+	}
+}
+
+bool
+Editor::get_midi_chord (int root_pitch, std::vector<int>& pitches, bool& arpeggiate) const
+{
+	return _midi_inspector->chord_box->get_midi_chord (root_pitch, pitches, arpeggiate);
+}
+
+Quantize*
+Editor::get_quantize_op ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (_the_notebook.get_current_page() == _the_notebook.page_num (*midi_inspector_scrolled_window)) {
+
+		QuantizeWidget* qw (_midi_inspector->quantize_widget);
+
+		return new Quantize (qw->snap_start(),
+		                     qw->snap_end(),
+		                     qw->start_grid_size(),
+		                     qw->end_grid_size(),
+		                     qw->strength(),
+		                     qw->swing(),
+		                     qw->threshold());
+	}
+
+	return EditingContext::get_quantize_op ();
 }

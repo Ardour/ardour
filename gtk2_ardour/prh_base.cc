@@ -52,14 +52,11 @@ PianoRollHeaderBase::PianoRollHeaderBase (MidiViewBackground& bg)
 	: _midi_context (bg)
 	, _adj (_midi_context.note_range_adjustment)
 	, _font_descript (UIConfiguration::instance().get_NormalFont())
-	, _font_descript_big_c (UIConfiguration::instance().get_NormalFont())
-	, _font_descript_midnam (UIConfiguration::instance().get_NormalFont())
 	, _highlighted_note (NO_MIDI_NOTE)
 	, _clicked_note (NO_MIDI_NOTE)
 	, _dragging (false)
 	, _scroomer_size (60.f)
 	, _scroomer_drag (false)
-	, scroomer_did_drag (false)
 	, _old_y (0.0)
 	, _fract (0.0)
 	, _scroomer_state (NONE)
@@ -81,10 +78,6 @@ void
 PianoRollHeaderBase::alloc_layouts (Glib::RefPtr<Pango::Context> context)
 {
 	_layout = Pango::Layout::create (context);
-	_big_c_layout = Pango::Layout::create (context);
-	_font_descript_big_c.set_absolute_size (10.0 * Pango::SCALE);
-	_big_c_layout->set_font_description(_font_descript_big_c);
-	_midnam_layout = Pango::Layout::create (context);
 }
 
 bool
@@ -147,24 +140,21 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 
 	double y2 = min (self.y1, (ArdourCanvas::Coord) _midi_context.contents_height());
 	double context_note_height = _midi_context.note_height();
+	double ui_scale = UIConfiguration::instance().get_ui_scale();
+	double font_size = min(15.0 * ui_scale, max(10.0 * ui_scale, (int)context_note_height * 0.7));
 
 	//Reduce the frequency of Pango layout resizing
 	//if (int(_old_context_note_height) != int(context_note_height)) {
-	//Set Pango layout keyboard c's size
-	_font_descript.set_absolute_size (min(15.0 * Pango::SCALE, max(10.0 * Pango::SCALE, (int)context_note_height * 0.5 * Pango::SCALE)));
+	//Set Pango layout of midnam display and keyboard c's size
+	_font_descript.set_absolute_size (font_size * Pango::SCALE);
 	_layout->set_font_description(_font_descript);
 
 	//change mode of midnam display
-	if (context_note_height >= 8.0) {
+	if (context_note_height > font_size) {
 		_mini_map_display = false;
 	} else {
 		_mini_map_display = true;
 	}
-
-	//Set Pango layout midnam size
-	_font_descript_midnam.set_absolute_size (min(15.0 * Pango::SCALE, max(7.0 * Pango::SCALE, (int)context_note_height * 0.7 * Pango::SCALE)));
-
-	_midnam_layout->set_font_description(_font_descript_midnam);
 
 	lowest = max(_midi_context.lowest_note(), _midi_context.y_to_note(y2));
 
@@ -231,13 +221,13 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 
 			NoteName const & note (note_names[numbers[n]]);
 
-			_midnam_layout->set_text (note.name);
-			pango_layout_get_pixel_size (_midnam_layout->gobj (), &size_x, &size_y);
+			_layout->set_text (note.name);
+			pango_layout_get_pixel_size (_layout->gobj (), &size_x, &size_y);
 
 			set_source_rgba (cr, textc);
 			cr->move_to (4.f,  y + context_note_height / 2 - size_y / 2);
 			if (!_mini_map_display) {
-				_midnam_layout->show_in_cairo_context (cr);
+				_layout->show_in_cairo_context (cr);
 			} else {
 				/* Too small for text, just show a thing rect where the
 				   text would have been.
@@ -329,7 +319,7 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 
 
 		Gtkmm2ext::set_source_rgba (cr, bg);
-		cr->rectangle (x, y, kbd_width, heights[n]);
+		cr->rectangle (x, y, kbd_width * ui_scale, heights[n]);
 		cr->fill ();
 
 		if ((oct_rel == 4 || oct_rel == 11) && y > 0 && h > 3) {
@@ -341,7 +331,7 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 			   which are rects
 			*/
 			cr->move_to (x, y + 0.5);
-			cr->line_to (x + kbd_width, y + 0.5);
+			cr->line_to (x + kbd_width * ui_scale, y + 0.5);
 			cr->stroke ();
 		}
 	}
@@ -373,23 +363,23 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 				str << 'G' << cn;
 			}
 
-			if (context_note_height > 12.){
+			if (context_note_height > font_size){
 				/* Cn text shown in keys */
 				set_source_rgba (cr, black);
 				_layout->set_text (str.str());
 
 				pango_layout_get_pixel_size (_layout->gobj(), &c_width, &c_height);
 
-				cr->move_to (x + kbd_width / 2 - c_width / 2, y + h / 2 - c_height / 2);
+				cr->move_to (x + kbd_width * ui_scale / 2 - c_width / 2, y + h / 2 - c_height / 2);
 				_layout->show_in_cairo_context (cr);
 			} else {
 				/* Cn text shown to left of keys */
 				set_source_rgba (cr, textc);
-				_big_c_layout->set_text (str.str());
+				_layout->set_text (str.str());
 
-				pango_layout_get_pixel_size (_big_c_layout->gobj(), &c_width, &c_height);
+				pango_layout_get_pixel_size (_layout->gobj(), &c_width, &c_height);
 				 cr->move_to (x - c_width - 4, y + h / 2 - c_height / 2);
-				_big_c_layout->show_in_cairo_context (cr);
+				_layout->show_in_cairo_context (cr);
 			}
 		}
 	}
@@ -520,38 +510,25 @@ PianoRollHeaderBase::motion_handler (GdkEventMotion* ev)
 			_fract = (_fract + note_range > 127.0)? 127.0 - note_range : _fract;
 			_fract = max(0.0, _fract);
 			_adj.set_value (min(_fract, 127.0 - note_range));
-			scroomer_did_drag = true;
 			break;
 
 		case TOP:
 			real_val_at_pointer = min (127.0, ceil (real_val_at_pointer));
-
-			if (_midi_context.note_height() >= UIConfiguration::instance().get_max_note_height() && real_val_at_pointer <= _saved_top_val){
-				_saved_top_val  = min (_adj.get_value() + _adj.get_page_size (), 127.0);
-			} else {
-				idle_lower      = _adj.get_value();
-				idle_upper      = real_val_at_pointer;
-				_saved_top_val  = idle_upper;
-				if (!scroomer_drag_connection.connected()) {
-					scroomer_drag_connection = Glib::signal_idle().connect (sigc::mem_fun (*this, &PianoRollHeaderBase::idle_apply_range));
-					scroomer_did_drag = true;
-				}
+			idle_lower      = max(0., _adj.get_value());
+			idle_upper      = min(127., real_val_at_pointer);
+			_saved_top_val  = idle_upper;
+			if (!scroomer_drag_connection.connected()) {
+				scroomer_drag_connection = Glib::signal_idle().connect (sigc::mem_fun (*this, &PianoRollHeaderBase::idle_apply_range));
 			}
 			break;
 
 		case BOTTOM:
 			real_val_at_pointer = max (0.0, floor (real_val_at_pointer));
-
-			if (_midi_context.note_height() >= UIConfiguration::instance().get_max_note_height() && real_val_at_pointer >= _saved_bottom_val){
-				_saved_bottom_val  = _adj.get_value();
-			} else {
-				idle_upper        = _adj.get_value() + _adj.get_page_size();
-				idle_lower        = real_val_at_pointer;
-				_saved_bottom_val = idle_lower;
-				if (!scroomer_drag_connection.connected()) {
-					scroomer_drag_connection = Glib::signal_idle().connect (sigc::mem_fun (*this, &PianoRollHeaderBase::idle_apply_range));
-					scroomer_did_drag = true;
-				}
+			idle_lower        = max(0., real_val_at_pointer);
+			idle_upper        = min(127., _adj.get_value() + _adj.get_page_size());
+			_saved_bottom_val = idle_lower;
+			if (!scroomer_drag_connection.connected()) {
+				scroomer_drag_connection = Glib::signal_idle().connect (sigc::mem_fun (*this, &PianoRollHeaderBase::idle_apply_range));
 			}
 			break;
 
@@ -616,7 +593,12 @@ PianoRollHeaderBase::motion_handler (GdkEventMotion* ev)
 bool
 PianoRollHeaderBase::idle_apply_range ()
 {
-	_midi_context.apply_note_range (idle_lower, idle_upper, true);
+	/* Check if the range is valid before submitting it to avoid
+	 * range automatic adjustment during dragging
+	 */
+	if (idle_upper - idle_lower >= 11 && _midi_context.contents_height() / (idle_upper - idle_lower) <= UIConfiguration::instance().get_max_note_height() * UIConfiguration::instance().get_ui_scale()) {
+		_midi_context.apply_note_range (idle_lower, idle_upper, true);
+	}
 	scroomer_drag_connection.disconnect ();
 	return false;
 }
@@ -625,7 +607,6 @@ void
 PianoRollHeaderBase::begin_scroomer_drag (double evy)
 {
 	_scroomer_drag = true;
-	scroomer_did_drag = false;
 	_old_y = evy;
 	_fract = _adj.get_value();
 	_fract_top = _adj.get_value() + _adj.get_page_size();
@@ -635,10 +616,6 @@ void
 PianoRollHeaderBase::end_scroomer_drag ()
 {
 	_scroomer_drag = false;
-	if (scroomer_did_drag) {
-		_midi_context.set_note_visibility_range_style (MidiViewBackground::UserRange);
-	}
-	scroomer_did_drag = false;
 }
 
 bool
@@ -653,7 +630,7 @@ PianoRollHeaderBase::button_press_handler (GdkEventButton* ev)
 		/* button press on scroomer handler */
 
 		if (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS) {
-			if (_midi_context.visibility_range_style () == MidiViewBackground::FullRange) {
+			if (_midi_context.visibility_range_style () != MidiViewBackground::ContentsRange) {
 				_midi_context.set_note_visibility_range_style (MidiViewBackground::ContentsRange);
 			} else {
 				_midi_context.set_note_visibility_range_style (MidiViewBackground::FullRange);

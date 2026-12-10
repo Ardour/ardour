@@ -25,6 +25,11 @@ INSTALL_DIR=$(dirname $BIN_DIR)
 LIB_DIR=$INSTALL_DIR/lib
 ETC_DIR=$INSTALL_DIR/etc
 
+pipewire_version=$(pipewire --version | tail -1 | sed 's/^[^0-9][^0-9]*//g')
+if echo $pipewire_version | grep -q '1\.[12345]' ; then
+    export PIPEWIRE_MIDI_BROKEN=1
+fi
+
 # this triggers code in main() that will reset runtime environment variables
 # to point to directories inside the ardour package
 
@@ -44,7 +49,7 @@ export GTK_MODULES=""
 
 if [ "T" = "$DEBUG" ]; then
 	export ARDOUR_INSIDE_GDB=1
-	exec gdb -ex "handle SIG32 noprint nostop" -ex "set height 0" --args \
+	exec gdb -ex "handle SIG32 noprint nostop" -ex "handle SIGTSTP noprint nostop" -ex "set height 0" --args \
 		env LD_LIBRARY_PATH=$INSTALL_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
 		$INSTALL_DIR/bin/%EXENAME%-%VER%
 else

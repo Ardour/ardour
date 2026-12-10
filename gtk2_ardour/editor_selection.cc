@@ -37,12 +37,13 @@
 #include "ardour/session.h"
 #include "ardour/vca.h"
 
+#include "actions.h"
+#include "chord_box.h"
 #include "editor.h"
 #include "editor_drag.h"
 #include "editor_routes.h"
 #include "editor_section_box.h"
 #include "editor_sources.h"
-#include "actions.h"
 #include "audio_time_axis.h"
 #include "audio_region_view.h"
 #include "audio_streamview.h"
@@ -51,8 +52,10 @@
 #include "editor_regions.h"
 #include "editor_cursors.h"
 #include "keyboard.h"
+#include "midi_inspector.h"
 #include "midi_region_view.h"
 #include "mixer_strip.h"
+#include "note_base.h"
 #include "pianoroll.h"
 #include "selection_properties_box.h"
 #include "sfdb_ui.h"
@@ -829,7 +832,7 @@ Editor::set_selected_regionview_from_click (bool press, SelectionOperation op)
 				if ((*i)->region()->position() < first_pos) {
 					first_pos = (*i)->region()->position();
 				}
-				if ((*i)->region()->end() > last_pos) {
+				if ((*i)->region()->end_position() > last_pos) {
 					last_pos = (*i)->region()->nt_last();
 				}
 			}
@@ -1327,8 +1330,6 @@ Editor::sensitize_all_region_actions (bool s)
 	for (Glib::ListHandle<Glib::RefPtr<Action> >::iterator i = all.begin(); i != all.end(); ++i) {
 		(*i)->set_sensitive (s);
 	}
-
-	_all_region_actions_sensitized = s;
 }
 
 /** Sensitize region-based actions.
@@ -1532,7 +1533,6 @@ Editor::sensitize_the_right_region_actions (bool because_canvas_crossing)
 
 	if (rs.size() > 1) {
 		_region_actions->get_action("show-region-list-editor")->set_sensitive (false);
-		_region_actions->get_action("edit-region-dedicated-window")->set_sensitive (false);
 		_region_actions->get_action("rename-region")->set_sensitive (false);
 		/* XXX need to check whether there is than 1 per
 		   playlist, because otherwise this makes no sense.
@@ -1668,15 +1668,13 @@ Editor::sensitize_the_right_region_actions (bool because_canvas_crossing)
 	}
 
 	_ignore_region_action = false;
-
-	_all_region_actions_sensitized = false;
 }
 
 void
 Editor::region_selection_changed ()
 {
 	_regions->block_change_connection (true);
-	editor_regions_selection_changed_connection.block(true);
+	region_selection_changed_connection.block(true);
 
 	if (_region_selection_change_updates_region_list) {
 		_regions->unselect_all ();
@@ -1691,7 +1689,7 @@ Editor::region_selection_changed ()
 	}
 
 	_regions->block_change_connection (false);
-	editor_regions_selection_changed_connection.block(false);
+	region_selection_changed_connection.block(false);
 
 	sensitize_the_right_region_actions (false);
 
@@ -1737,7 +1735,12 @@ Editor::region_selection_changed ()
 		RegionView* rv = (selection->regions.back ());
 		assert (rv);
 		maybe_edit_region_in_bottom_pane (*rv);
+
+		std::shared_ptr<MidiRegion> mr (std::dynamic_pointer_cast<MidiRegion> (selection->regions.back()->region()));
+		_midi_inspector->set_region (_session, mr); /* mr could be null, that's OK */
 	}
+
+	EditingContext::region_selection_changed ();
 }
 
 void
@@ -1944,7 +1947,16 @@ Editor::select_all_within (timepos_t const & start, timepos_t const & end, doubl
 	}
 
 	if (found.empty()) {
-		selection->clear_objects();
+		if (current_mouse_mode() == Editing::MouseContent && selection->regions.size () == 1 && selection->midi_regions ().size () == 1) {
+			/* keep region selection: when edtiing the content of a midi region */
+			selection->clear_points ();
+			selection->clear_lines ();
+			selection->clear_playlists ();
+			selection->clear_midi_notes ();
+			selection->clear_triggers ();
+		} else {
+			selection->clear_objects ();
+		}
 		selection->clear_time ();
 		return;
 	}
@@ -2532,4 +2544,23 @@ Editor::selectable_owners()
 	}
 
 	return sl;
+}
+
+void
+Editor::midi_view_selection_changed (SimpleMidiNoteSelection& selection)
+{
+	if (selection.size() < 2) {
+		_midi_inspector->chord_box->show_chord ("");
+		return;
+	}
+
+	std::vector<int> pitches;
+
+	for (auto const & s : selection) {
+		pitches.push_back (s->note()->note());
+	}
+
+	std::sort (pitches.begin(), pitches.end());
+	std::string name = _midi_inspector->chord_box->identify_chord (pitches);
+	_midi_inspector->chord_box->show_chord (name);
 }

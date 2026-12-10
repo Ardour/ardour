@@ -36,16 +36,16 @@ using namespace PBD;
 using namespace ArdourSurface::LAUNCHPAD_NAMESPACE;
 
 static ControlProtocol*
-new_lpx (Session* s)
+new_lpx (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	LaunchPadX * lpx = nullptr;
 
 	try {
-		lpx = new LaunchPadX (*s);
+		lpx = new LaunchPadX (*s, cpdi);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (std::exception & e) {
-		error << "Error instantiating LaunchPad X support: " << e.what() << endmsg;
+		error << "Error instantiating Launchpad X support: " << e.what() << endmsg;
 		delete lpx;
 		lpx = nullptr;
 	}
@@ -62,7 +62,7 @@ delete_lpx (ControlProtocol* cp)
 	}
 	catch ( std::exception & e )
 	{
-		std::cout << "Exception caught trying to finalize LaunchPad X support: " << e.what() << std::endl;
+		std::cout << "Exception caught trying to finalize Launchpad X support: " << e.what() << std::endl;
 	}
 }
 
@@ -73,9 +73,14 @@ probe_lpx_midi_protocol ()
 	return LaunchPadX::probe (i, o);
 }
 
+static std::vector<CPDeviceIdentifier>
+enumerate_lpx ()
+{
+	return { CPDeviceIdentifier ("Novation Launchpad", "Novation", "Launchpad X") };
+}
 
 static ControlProtocolDescriptor lpx_descriptor = {
-	/* name       */ "Novation LaunchPad X",
+	/* name       */ "Novation Launchpad",
 	/* id         */ "uri://ardour.org/surfaces/lpx:0",
 	/* module     */ 0,
 	/* available  */ 0,
@@ -83,6 +88,8 @@ static ControlProtocolDescriptor lpx_descriptor = {
 	/* match usb  */ 0, // LaunchPadX::match_usb,
 	/* initialize */ new_lpx,
 	/* destroy    */ delete_lpx,
+	/* enumerate  */ enumerate_lpx,
+	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &lpx_descriptor; }

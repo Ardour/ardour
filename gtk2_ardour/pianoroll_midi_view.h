@@ -54,6 +54,7 @@ class PianorollMidiView : public MidiView
 	void set_samples_per_pixel (double);
 	void set_height (double);
 
+	void clear_events ();
 	void clear_ghost_events();
 	void ghosts_model_changed();
 	void ghosts_view_changed();
@@ -72,6 +73,7 @@ class PianorollMidiView : public MidiView
 
 	void point_selection_changed ();
 	void clear_selection ();
+	void clear_point_selection ();
 
 	sigc::signal<void> AutomationStateChange;
 
@@ -86,6 +88,7 @@ class PianorollMidiView : public MidiView
 	void set_active_automation (Evoral::Parameter const &);
 	void remove_all_automation ();
 	void swap_automation_channel (int);
+	void clear_automation_lane (Evoral::Parameter const &);
 
 	void partition_height ();
 
@@ -94,6 +97,8 @@ class PianorollMidiView : public MidiView
 
 	XMLNode* automation_state () const;
 	void set_automation_state (XMLNode const &);
+
+	void color_handler ();
 
   protected:
 	bool scroll (GdkEventScroll* ev);
@@ -134,6 +139,10 @@ class PianorollMidiView : public MidiView
 	void update_sustained (Note *);
 	void update_hit (Hit *);
 
+	bool update_drag_selection (Temporal::timepos_t const & start, Temporal::timepos_t const & end, double y0, double y1, bool extend, bool drag_in_progress);
+	void update_vertical_drag_selection (double last_y, double y, bool extend);
+	bool select_notes_by_velocity (Temporal::timepos_t const & start, Temporal::timepos_t const & end, int velocity_min, int velocity_max, ARDOUR::SelectionOperation op);
+
 	double _height;
 
 	bool midi_canvas_group_event (GdkEvent*);
@@ -144,4 +153,7 @@ class PianorollMidiView : public MidiView
 
 	void cut_copy_clear_one (AutomationLine& line, ::Selection& selection, Editing::CutCopyOp op);
 	void cut_copy_points (Editing::CutCopyOp op, Temporal::timepos_t const & earliest_time);
+
+	sigc::connection er_connection;
+	sigc::connection parent_connection;
 };

@@ -615,9 +615,14 @@ Session::start_transport (bool after_loop)
 		queue_event (ev);
 
 		samplepos_t roll_pos = _transport_sample + std::max (_count_in_samples, _remaining_latency_preroll) * (_transport_fsm->will_roll_forwards () ? 1 : -1);
+
 		if (roll_pos > 0 && roll_pos != _transport_sample) {
 			/* and when transport_rolling () == true */
 			SessionEvent* ev = new SessionEvent (SessionEvent::TransportStateChange, SessionEvent::Add, roll_pos, roll_pos, 1.0);
+			queue_event (ev);
+		} else if (transport_master_is_external ()) {
+			/* with TC masters, count_in and preroll are zero and actual _transport_sample is adjusted. */
+			SessionEvent* ev = new SessionEvent (SessionEvent::TransportStateChange, SessionEvent::Add, SessionEvent::Immediate, 0, 0.0);
 			queue_event (ev);
 		}
 	}
@@ -718,10 +723,10 @@ Session::schedule_butler_for_transport_work ()
 }
 
 bool
-Session::maybe_stop (samplepos_t limit)
+Session::maybe_stop (samplepos_t limit, pframes_t n_samples)
 {
 	ENSURE_PROCESS_THREAD;
-	if ((_transport_fsm->transport_speed() > 0.0f && _transport_sample >= limit) || (_transport_fsm->transport_speed() < 0.0f && _transport_sample == 0)) {
+	if ((_transport_fsm->transport_speed() > 0.0f && _transport_sample <= limit && _transport_sample + n_samples > limit) || (_transport_fsm->transport_speed() < 0.0f && _transport_sample == 0)) {
 		if (synced_to_engine ()) {
 			_engine.transport_stop ();
 		} else {
@@ -1613,6 +1618,7 @@ Session::non_realtime_stop (bool abort, int on_entry, bool& finished, bool will_
 		for (VCAList::const_iterator i = v.begin(); i != v.end(); ++i) {
 			(*i)->non_realtime_locate (_transport_sample);
 		}
+		Located (); /* EMIT SIGNAL */
 	}
 
 	/* reset loop_changing so it does not affect next transport action */
@@ -1998,6 +2004,8 @@ Session::route_processors_changed (RouteProcessorChange c)
 	if (c.type == RouteProcessorChange::NoProcessorChange) {
 		return;
 	}
+
+	RouteProcessorsChanged (c); /* EMIT SIGNAL */
 
 	if (c.type & RouteProcessorChange::MeterPointChange) {
 		/* sort rec-armed routes to be processed first */

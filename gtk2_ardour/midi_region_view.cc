@@ -313,14 +313,16 @@ MidiRegionView::canvas_group_event(GdkEvent* ev)
 
 		switch (ev->type) {
 		case GDK_ENTER_NOTIFY:
+			break;
 		case GDK_LEAVE_NOTIFY:
+			leave_notify (&ev->crossing);
 			break;
 		default:
 			return true;
 		}
 	}
 
-	return _editing_context.canvas_bg_event (ev, get_canvas_group());
+	return dynamic_cast<PublicEditor*> (&_editing_context)->canvas_region_view_event (ev, get_canvas_group(), this);
 }
 
 bool
@@ -357,8 +359,6 @@ MidiRegionView::enter_internal (uint32_t state)
 		create_ghost_note(_last_event_x, _last_event_y, state);
 	}
 
-	_editing_context.enable_midi_bindings ();
-
 	// Lower frame handles below notes so they don't steal events
 
 	if (frame_handle_start) {
@@ -375,10 +375,6 @@ MidiRegionView::leave_internal()
 	hide_verbose_cursor ();
 	remove_ghost_note ();
 	_entered_note = 0;
-
-	if (_editing_context.internal_editing()) {
-		_editing_context.disable_midi_bindings ();
-	}
 
 	// Raise frame handles above notes so they catch events
 	if (frame_handle_start) {
@@ -571,6 +567,10 @@ MidiRegionView::get_fill_color() const
 		c = fill_color;
 	}
 
+	if (_region->transient ()) {
+		c = UINT_RGBA_CHANGE_A(UIConfiguration::instance().color ("neutral:foreground"), 0x60);
+	}
+
 	string mod_name = get_modifier_name();
 
 	if (mod_name.empty ()) {
@@ -642,69 +642,6 @@ MergeableLine*
 MidiRegionView::make_merger ()
 {
 	return nullptr;
-}
-
-void
-MidiRegionView::add_control_points_to_selection (timepos_t const & start, timepos_t const & end, double gy0, double gy1)
-{
-	typedef RouteTimeAxisView::AutomationTracks ATracks;
-	typedef std::list<Selectable*>              Selectables;
-
-	const ATracks& atracks = dynamic_cast<StripableTimeAxisView*>(&trackview)->automation_tracks();
-	_editing_context.get_selection().clear_points();
-
-	timepos_t st (start);
-	timepos_t et (end);
-
-	for (auto const & at : atracks) {
-		Selectables    selectables;
-
-		at.second->get_selectables (st, et, gy0, gy1, selectables);
-
-		for (Selectables::const_iterator s = selectables.begin(); s != selectables.end(); ++s) {
-			ControlPoint* cp = dynamic_cast<ControlPoint*>(*s);
-			if (cp) {
-				_editing_context.get_selection().add(cp);
-			}
-		}
-
-		at.second->set_selected_points (_editing_context.get_selection().points);
-	}
-}
-
-bool
-MidiRegionView::pianoroll_window_deleted (GdkEventAny*)
-{
-	_editor = nullptr;
-	return false;
-}
-
-void
-MidiRegionView::show_region_editor ()
-{
-	if (!_editor) {
-		std::shared_ptr<MidiTrack> track = std::dynamic_pointer_cast<MidiTrack> (trackview.stripable());
-		assert (track);
-
-		PianorollWindow* pr = new PianorollWindow (string_compose (_("Pianoroll: %1"), _region->name()), track->session());
-
-		pr->set (track, midi_region());
-		pr->set_show_source (false);
-
-		pr->signal_delete_event().connect (sigc::mem_fun (*this, &MidiRegionView::pianoroll_window_deleted), false);
-		_editor = pr;
-	}
-
-	_editor->show_all ();
-	_editor->present ();
-}
-
-void
-MidiRegionView::hide_region_editor ()
-{
-	RegionView::hide_region_editor ();
-	delete _editor;
-	_editor = nullptr;
 }
 
 void

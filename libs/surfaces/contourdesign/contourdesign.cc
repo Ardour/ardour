@@ -19,10 +19,6 @@
 
 #include <iostream>
 
-#ifdef COMPILER_MSVC
-#define _WINSOCKAPI_
-#endif
-
 #include <libusb.h>
 
 #include <glibmm.h>
@@ -52,8 +48,8 @@ static const uint16_t ShuttleXpress_id = 0x0020;
 static void LIBUSB_CALL event_callback (struct libusb_transfer* transfer);
 
 
-ContourDesignControlProtocol::ContourDesignControlProtocol (Session& session)
-	: ControlProtocol (session, X_("ContourDesign"))
+ContourDesignControlProtocol::ContourDesignControlProtocol (Session& session, CPDeviceIdentifier const & cpdi)
+	: ControlProtocol (session, cpdi)
 	,  AbstractUI<ContourDesignControlUIRequest> ("contourdesign")
 	, _io_source (0)
 	, _dev_handle (0)
@@ -281,6 +277,7 @@ get_usb_device (uint16_t vendor_id, uint16_t product_id, libusb_device** device)
 		}
 		if (desc.idVendor == vendor_id && desc.idProduct == product_id) {
 			*device = dev;
+			libusb_ref_device(dev);
 			break;
 		}
 	}
@@ -323,6 +320,7 @@ ContourDesignControlProtocol::acquire_device ()
 	}
 
 	err = libusb_open (dev, &_dev_handle);
+	libusb_unref_device (dev);
 	if (err != LIBUSB_SUCCESS) {
 		return err;
 	}
@@ -369,9 +367,18 @@ ContourDesignControlProtocol::release_device ()
 		return;
 	}
 
-	libusb_close (_dev_handle);
-	libusb_free_transfer (_usb_transfer);
+
+	if (_usb_transfer) {
+		int lusbCancelled = libusb_cancel_transfer (_usb_transfer);
+		while ( (_usb_transfer->status != LIBUSB_TRANSFER_CANCELLED) && lusbCancelled != LIBUSB_ERROR_NOT_FOUND){
+			libusb_handle_events(0);
+		}
+		libusb_free_transfer (_usb_transfer);
+	}
+
 	libusb_release_interface (_dev_handle, 0);
+	libusb_close (_dev_handle);
+
 	_usb_transfer = 0;
 	_dev_handle = 0;
 }
@@ -496,8 +503,8 @@ ContourDesignControlProtocol::setup_default_button_actions ()
 {
  	_button_actions.push_back (make_button_action ("MIDI/panic"));
 	_button_actions.push_back (make_button_action ("Editor/remove-last-capture"));
-	_button_actions.push_back (make_button_action ("Editor/undo"));
-	_button_actions.push_back (make_button_action ("Editor/redo"));
+	_button_actions.push_back (make_button_action ("EditorEditing/undo"));
+	_button_actions.push_back (make_button_action ("EditorEditing/redo"));
 	_button_actions.push_back (make_button_action ("Common/jump-backward-to-mark"));
 	_button_actions.push_back (make_button_action ("Transport/Record"));
 	_button_actions.push_back (make_button_action ("Transport/Stop"));

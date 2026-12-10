@@ -95,7 +95,9 @@ int
 Track::init ()
 {
 	if (!is_auditioner()) {
+		tbr_connection.disconnect ();
 		_triggerbox = std::shared_ptr<TriggerBox> (new TriggerBox (_session, data_type ()));
+		_triggerbox->RecEnableChanged.connect_same_thread (tbr_connection, [this]() { reorder_triggerbox_for_recording (); });
 		_triggerbox->set_owner (this);
 	}
 
@@ -152,6 +154,8 @@ Track::init ()
 	_input->changed.connect_same_thread (*this, std::bind (&Track::input_changed, this));
 
 	_disk_reader->ConfigurationChanged.connect_same_thread (*this, std::bind (&Track::chan_count_changed, this));
+
+	_disk_writer->RecordInfo.connect_same_thread (*this, [&](samplepos_t when, samplecnt_t len) { RecordInfo (when, len); /* EMIT SIGNAL */});
 
 	return 0;
 }
@@ -365,20 +369,22 @@ Track::update_input_meter ()
 	/* meter input if _record_prepared,
 	 * except if Rolling, but not recording (master-rec-enable is off) and auto-input is enabled
 	 */
-	bool monitor_input = false;
+	bool session_rec    = _session.get_record_enabled ();
+	bool const clip_rec = _triggerbox && (_triggerbox->record_enabled() >= Enabled) && !session_rec;
+	bool meter_input    = clip_rec;
 
-	if (_record_prepared) {
+	if (!clip_rec && _record_prepared) {
 		/* actually rolling (no count-in, pre-roll) */
 		bool const rolling     = 0 != _session.transport_speed();
 		bool const recording   = _session.actively_recording ();
 		bool const auto_input  = _session.config.get_auto_input ();
 
 		if (!(rolling && !recording && auto_input)) {
-			monitor_input = true;
+			meter_input = true;
 		}
 	}
 
-	if (monitor_input) {
+	if (meter_input) {
 		if (_saved_meter_point) {
 			/* already monitoring input */
 			return;
@@ -424,13 +430,13 @@ Track::record_safe_changed (bool, Controllable::GroupControlDisposition)
 bool
 Track::can_be_record_safe ()
 {
-	return !_record_enable_control->get_value() && _disk_writer && _session.writable() && (_freeze_record.state != Frozen);
+	return recordable() && !_record_enable_control->get_value() && _disk_writer && _session.writable() && (_freeze_record.state != Frozen);
 }
 
 bool
 Track::can_be_record_enabled ()
 {
-	return !_record_safe_control->get_value() && _disk_writer && !_disk_writer->record_safe() && _session.writable() && (_freeze_record.state != Frozen) && (!_triggerbox || !_triggerbox->record_enabled());
+	return recordable() && !_record_safe_control->get_value() && _disk_writer && !_disk_writer->record_safe() && _session.writable() && (_freeze_record.state != Frozen) && (!_triggerbox || !_triggerbox->record_enabled());
 }
 
 void
@@ -499,6 +505,14 @@ Track::set_name (const string& str)
 
 	if (str.empty ()) {
 		return false;
+	}
+
+	if (set_name_sequence (str)) {
+		return true;
+	}
+
+	if (str == name()) {
+		return true;
 	}
 
 	string newname = Route::ensure_track_or_route_name (str);
@@ -749,6 +763,12 @@ void
 Track::playlist_modified ()
 {
 	_disk_reader->playlist_modified ();
+}
+
+std::vector<std::string>
+Track::capture_source_paths ()
+{
+	return _disk_writer->capture_source_paths ();
 }
 
 int
@@ -1068,12 +1088,6 @@ Track::use_captured_midi_sources (SourceList& srcs, CaptureInfos const & capture
 
 	RecordMode rmode = _session.config.get_record_mode ();
 
-	samplecnt_t total_capture = 0;
-
-	for (total_capture = 0, ci = capture_info.begin(); ci != capture_info.end(); ++ci) {
-		total_capture += (*ci)->samples;
-	}
-
 	/* we will want to be able to keep (over)writing the source
 	   but we don't want it to be removable. this also differs
 	   from the audio situation, where the source at this point
@@ -1342,4 +1356,17 @@ Track::time_domain_changed ()
 			pl->time_domain_changed ();
 		}
 	}
+}
+
+void
+Track::reorder_triggerbox_for_recording ()
+{
+	if (Config->get_monitoring_model() != SoftwareMonitoring) {
+		PBD::RWLock::ReaderLock lm (_processor_lock);
+		ProcessorList new_order (_processors);
+		lm.release ();
+		reorder_processors (new_order, nullptr);
+	}
+
+	update_input_meter ();
 }

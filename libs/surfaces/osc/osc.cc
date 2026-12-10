@@ -97,8 +97,8 @@ static void error_callback(int, const char *, const char *)
 }
 #endif
 
-OSC::OSC (Session& s, uint32_t port)
-	: ControlProtocol (s, X_("Open Sound Control (OSC)"))
+OSC::OSC (Session& s, CPDeviceIdentifier const & cpdi, uint32_t port)
+	: ControlProtocol (s, cpdi)
 	, AbstractUI<OSCUIRequest> (name())
 	, local_server (0)
 	, remote_server (0)
@@ -300,7 +300,7 @@ OSC::thread_init ()
 	}
 
 	PBD::notify_event_loops_about_thread_creation (pthread_self(), event_loop_name(), 2048);
-	SessionEvent::create_per_thread_pool (event_loop_name(), 128);
+	SessionEvent::create_per_thread_pool (event_loop_name(), 1024);
 }
 
 int
@@ -429,6 +429,7 @@ OSC::register_callbacks()
 		REGISTER_CALLBACK (serv, X_("/add_marker"), "", add_marker);
 		REGISTER_CALLBACK (serv, X_("/add_marker"), "f", add_marker);
 		REGISTER_CALLBACK (serv, X_("/add_marker"), "s", add_marker_name);
+		REGISTER_CALLBACK (serv, X_("/add_section"), "s", add_section_name);
 		REGISTER_CALLBACK (serv, X_("/rename_marker"), "s", rename_marker_at_playhead);
 		REGISTER_CALLBACK (serv, X_("/rename_marker"), "ss", rename_marker);
 		REGISTER_CALLBACK (serv, X_("/access_action"), "s", access_action);
@@ -453,6 +454,8 @@ OSC::register_callbacks()
 		REGISTER_CALLBACK (serv, X_("/transport_frame"), "", transport_sample);
 		REGISTER_CALLBACK (serv, X_("/transport_speed"), "", transport_speed);
 		REGISTER_CALLBACK (serv, X_("/record_enabled"), "", record_enabled);
+		REGISTER_CALLBACK (serv, X_("/is_recording"), "", is_recording);
+		REGISTER_CALLBACK (serv, X_("/is_recording"), "f", is_recording);
 		REGISTER_CALLBACK (serv, X_("/set_transport_speed"), "f", set_transport_speed);
 		// locate ii is position and bool roll
 		REGISTER_CALLBACK (serv, X_("/locate"), "ii", locate);
@@ -488,8 +491,15 @@ OSC::register_callbacks()
 		REGISTER_CALLBACK (serv, X_("/rec_enable_toggle"), "f", rec_enable_toggle);
 		REGISTER_CALLBACK (serv, X_("/toggle_all_rec_enables"), "", toggle_all_rec_enables);
 		REGISTER_CALLBACK (serv, X_("/toggle_all_rec_enables"), "f", toggle_all_rec_enables);
+		REGISTER_CALLBACK (serv, X_("/arm_tracks_toggle_punch"), "", arm_tracks_toggle_punch);
+		REGISTER_CALLBACK (serv, X_("/arm_tracks_toggle_punch"), "f", arm_tracks_toggle_punch);
+		REGISTER_CALLBACK (serv, X_("/toggle_punch"), "", toggle_punch);
+		REGISTER_CALLBACK (serv, X_("/toggle_punch"), "f", toggle_punch);
+		REGISTER_CALLBACK (serv, X_("/all_tracks_rec_in"), "", all_tracks_rec_in);
 		REGISTER_CALLBACK (serv, X_("/all_tracks_rec_in"), "f", all_tracks_rec_in);
+		REGISTER_CALLBACK (serv, X_("/all_tracks_rec_out"), "", all_tracks_rec_out);
 		REGISTER_CALLBACK (serv, X_("/all_tracks_rec_out"), "f", all_tracks_rec_out);
+		REGISTER_CALLBACK (serv, X_("/cancel_all_solos"), "", cancel_all_solos);
 		REGISTER_CALLBACK (serv, X_("/cancel_all_solos"), "f", cancel_all_solos);
 		REGISTER_CALLBACK (serv, X_("/remove_marker"), "", remove_marker_at_playhead);
 		REGISTER_CALLBACK (serv, X_("/remove_marker"), "f", remove_marker_at_playhead);
@@ -876,7 +886,9 @@ OSC::catchall (const char *path, const char* types, lo_arg **argv, int argc, lo_
 	} else if (strstr (path, X_("/select"))) {
 		ret = select_parse (path, types, argv, argc, msg);
 	} else if (strstr (path, X_("/goto_marker"))) {
-		ret = goto_marker (types, argv, argc, msg);
+		ret = goto_marker (types, argv, argc, msg, MustStop);
+	} else if (strstr (path, X_("/locate_to_marker"))) {
+		ret = goto_marker (types, argv, argc, msg, RollIfAppropriate);
 	} else if (strstr (path, X_("/link"))) {
 		ret = parse_link (path, types, argv, argc, msg);
 	}
@@ -1683,56 +1695,56 @@ OSC::surface_parse (const char *path, const char* types, lo_arg **argv, int argc
 				} else {
 					linkid = argv[8]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 8:
 				if (types[7] == 'f') {
 					linkset = (int) argv[7]->f;
 				} else {
 					linkset = argv[7]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 7:
 				if (types[6] == 'f') {
 					port = (int) argv[6]->f;
 				} else {
 					port = argv[6]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 6:
 				if (types[5] == 'f') {
 					pi_page = (int) argv[5]->f;
 				} else {
 					pi_page = argv[5]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 5:
 				if (types[4] == 'f') {
 					se_page = (int) argv[4]->f;
 				} else {
 					se_page = argv[4]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 4:
 				if (types[3] == 'f') {
 					fadermode = (int) argv[3]->f;
 				} else {
 					fadermode = argv[3]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 3:
 				if (types[2] == 'f') {
 					feedback = (int) argv[2]->f;
 				} else {
 					feedback = argv[2]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 2:
 				if (types[1] == 'f') {
 					strip_types = (int) argv[1]->f;
 				} else {
 					strip_types = argv[1]->i;
 				}
-				/* fallthrough */
+				[[fallthrough]];
 			case 1:
 				bank_size = data;
 				set_surface_port (port, msg);
@@ -2718,10 +2730,13 @@ OSC::get_send (std::shared_ptr<Stripable> st, lo_address addr)
 	OSCSurface *sur = get_surface(addr);
 	std::shared_ptr<Stripable> s = sur->temp_master;
 	if (st && s && (st != s)) {
+		// Note: s could be a VCA
 		std::shared_ptr<Route> rt = std::dynamic_pointer_cast<Route> (s);
 		std::shared_ptr<Route> rst = std::dynamic_pointer_cast<Route> (st);
-		//find what send number feeds s
-		return rst->internal_send_for (rt);
+		if (rt && rst) {
+			// find what send number feeds s
+			return rst->internal_send_for (rt);
+		}
 	}
 	return std::shared_ptr<Send> ();
 }
@@ -3001,6 +3016,27 @@ OSC::record_enabled (lo_message msg)
 	lo_message_free (reply);
 }
 
+void
+OSC::is_recording (lo_message msg)
+{
+	if (!session) {
+		return;
+	}
+
+	check_surface (msg);
+
+	RecordState const r = session->record_status ();
+	bool const h = session->have_rec_enabled_track ();
+	int re = (int)(r == Recording && h);
+
+	lo_message reply = lo_message_new ();
+	lo_message_add_int32 (reply, re);
+
+	lo_send_message (get_address (msg), X_("/is_recording"), reply);
+
+	lo_message_free (reply);
+}
+
 int
 OSC::scrub (float delta, lo_message msg)
 {
@@ -3183,7 +3219,7 @@ OSC::mixer_scene_state (lo_address addr, bool zero_it)
 }
 
 int
-OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
+OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg, LocateTransportDisposition ltd)
 {
 	if (argc != 1) {
 		PBD::warning << "Wrong number of parameters, one only." << endmsg;
@@ -3201,7 +3237,7 @@ OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
 						for (const auto& l : ll) {
 							if (l->is_mark ()) {
 								if (strcmp (&argv[0]->s, l->name().c_str()) == 0) {
-									session->request_locate (l->start_sample (), false, MustStop);
+									session->request_locate (l->start_sample (), false, ltd);
 									return 0;
 								}
 							}
@@ -3211,7 +3247,7 @@ OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
 						for (auto l = ll.rbegin(); l != ll.rend(); ++l) {
 							if ((*l)->is_mark ()) {
 								if (strcmp (&argv[0]->s, (*l)->name().c_str()) == 0) {
-									session->request_locate ((*l)->start_sample (), false, MustStop);
+									session->request_locate ((*l)->start_sample (), false, ltd);
 									return 0;
 								}
 							}
@@ -3223,7 +3259,7 @@ OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
 							if (l->is_mark ()) {
 								if (strcmp (&argv[0]->s, l->name().c_str()) == 0) {
 									if (l->start_sample() > session->transport_sample()) {
-										session->request_locate (l->start_sample (), false, MustStop);
+										session->request_locate (l->start_sample (), false, ltd);
 										return 0;
 									}
 
@@ -3234,7 +3270,7 @@ OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
 							}
 						}
 						if (first) {
-							session->request_locate (first->start_sample (), false, MustStop);
+							session->request_locate (first->start_sample (), false, ltd);
 							return 0;
 						}
 						break;
@@ -3266,7 +3302,7 @@ OSC::goto_marker (const char* types, lo_arg **argv, int argc, lo_message msg)
 	std::sort (lm.begin(), lm.end(), location_marker_sort);
 	// go there
 	if (marker < lm.size()) {
-		session->request_locate (lm[marker].when, false, MustStop);
+		session->request_locate (lm[marker].when, false, ltd);
 		return 0;
 	}
 	// we were unable to deal with things
@@ -4028,7 +4064,7 @@ OSC::_strip_parse (const char *path, const char *sub_path, const char* types, lo
 	else if (!strncmp (sub_path, X_("hide"), 4)) {
 		if (!control_disabled) {
 			if (argc > (param_1)) {
-				if (s_int && yn != s->is_hidden ()) {
+				if (s_int && (bool)yn != s->is_hidden ()) {
 					s->presentation_info().set_hidden ((bool) yn);
 					ret = 0;
 				} else {

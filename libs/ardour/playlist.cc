@@ -32,6 +32,7 @@
 
 #include <glibmm/datetime.h>
 
+#include "pbd/no_state.h"
 #include "pbd/stateful_diff_command.h"
 #include "pbd/strsplit.h"
 #include "pbd/types_convert.h"
@@ -897,7 +898,7 @@ Playlist::remove_gaps (timecnt_t const & gap_threshold, timecnt_t const & leave_
 				break;
 			}
 
-			timepos_t end_of_this_region = (*i)->end();
+			timepos_t end_of_this_region = (*i)->end_position();
 
 			if (end_of_this_region >= (*nxt)->position()) {
 				continue;
@@ -2414,6 +2415,21 @@ Playlist::get_template ()
 XMLNode&
 Playlist::state (bool full_state) const
 {
+	bool all_transient = true;
+
+	if (!regions.empty()) {
+		for (auto const & r : regions) {
+			if (!r->transient()) {
+				all_transient = false;
+				break;
+			}
+		}
+
+		if (all_transient) {
+			throw no_state();
+		}
+	}
+
 	XMLNode* node = new XMLNode (X_("Playlist"));
 
 	node->set_property (X_("id"), id ());
@@ -2440,6 +2456,9 @@ Playlist::state (bool full_state) const
 		node->set_property ("combine-ops", _combine_ops);
 
 		for (auto const & r : regions) {
+			if (r->transient()) {
+				continue;
+			}
 			assert (r->sources ().size () > 0 && r->master_sources ().size () > 0);
 			node->add_child_nocopy (r->get_state ());
 		}

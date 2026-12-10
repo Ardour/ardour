@@ -28,6 +28,7 @@
 #include "ardour/smf_source.h"
 
 #include "canvas/box.h"
+#include "canvas/button.h"
 #include "canvas/canvas.h"
 #include "canvas/container.h"
 #include "canvas/debug.h"
@@ -43,6 +44,7 @@
 #include "widgets/tooltips.h"
 
 #include "ardour_ui.h"
+#include "canvas_icon.h"
 #include "chord_box.h"
 #include "control_point.h"
 #include "cross_cursor.h"
@@ -80,19 +82,26 @@ using namespace Temporal;
 std::map<std::string,std::string> Pianoroll::controller_name_map;
 
 
-Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expandabl)
+Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expandabl, bool singl_region)
 	: CueEditor (name, with_transport)
 	, prh (nullptr)
 	, _editing_policy (ActiveView)
 	, _color_mode (UIConfiguration::instance().get_default_midi_note_color_mode())
 	, size_button (ArdourButton::default_elements, true)
+	, automation_button (_("A"))
 	, expandable (expandabl)
+	, single_region (singl_region)
 	, no_toggle (false)
 	, bg (nullptr)
 	, _active_view (nullptr)
 	, bbt_metric (*this)
+	, _visible_channel (0)
 	, ignore_channel_changes (false)
 	, xcursor (nullptr)
+	, midi_inspector (nullptr)
+	, inspector_scroller (nullptr)
+	, inspector_button (_("<"))
+	, empty_view (nullptr)
 {
 	if (controller_name_map.empty()) {
 		build_midi_controller_name_map ();
@@ -106,6 +115,8 @@ Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expand
 	size_button.set_icon (ArdourIcon::ZoomFull);
 	size_button.signal_clicked.connect ([&]() { toggle_size (); });
 
+	automation_button.signal_clicked.connect ([&]() { automation_button_clicked(); });
+
 	using namespace Gtk::Menu_Helpers;
 
 	policy_dropdown.add_menu_elem (MenuElem (_("All Regions"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_editing_policy), AllViews)));
@@ -115,11 +126,21 @@ Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expand
 	/* Ordering must match enum declaration order */
 	colors_dropdown.add_menu_elem (MenuElem (_("Velocity"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_color_mode), ARDOUR::MeterColors)));
 	colors_dropdown.add_menu_elem (MenuElem (_("Channel"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_color_mode), ARDOUR::ChannelColors)));
-	colors_dropdown.add_menu_elem (MenuElem (_("Region"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_color_mode), ARDOUR::TrackColor)));
+	colors_dropdown.add_menu_elem (MenuElem (_("Track"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_color_mode), ARDOUR::TrackColor)));
 	colors_dropdown.add_menu_elem (MenuElem (_("Pitch"), sigc::bind (sigc::mem_fun (*this, &Pianoroll::set_color_mode), ARDOUR::PitchColors)));
 	colors_dropdown.add_menu_elem (MenuElem (_("Setup"), sigc::mem_fun (*this, &Pianoroll::setup_colors)));
 	colors_dropdown.set_active ((int) _color_mode);
 	ArdourWidgets::set_tooltip (colors_dropdown, _("Color Scheme for MIDI events"));
+
+	/* We always need the MIDI inspector to exist, but we don't pack it by default */
+
+	midi_inspector = manage (new MidiInspector (*this));
+	midi_inspector->chord_box->ReplaceChord.connect ([this](std::vector<int> intervals) { replace_chord (intervals); });
+	midi_inspector->chord_box->InvertChord.connect ([this](bool up) { invert_selected_chord (up); });
+	midi_inspector->chord_box->DropChord.connect ([this](std::vector<int> which_notes) { drop_selected_chord (which_notes); });
+
+	inspector_button.signal_clicked.connect (sigc::mem_fun (*this, &Pianoroll::inspector_button_clicked));
+	ArdourWidgets::set_tooltip (inspector_button, _("Expand/Collapse MIDI tools"));
 
 	build_upper_toolbar ();
 	build_grid_type_menu ();
@@ -143,6 +164,15 @@ Pianoroll::~Pianoroll ()
 		delete lane;
 	}
 
+	if (!inspector_scroller) {
+		/* the inspector was never packed, and so GTKmm mechanisms
+		   based on manage (Widget) won't take care of this for us.
+		*/
+		delete midi_inspector;
+	}
+
+	delete inspector_scroller;
+
 	view_connections.drop_connections ();
 	_update_connection.disconnect ();
 	selection_connection.disconnect ();
@@ -151,6 +181,51 @@ Pianoroll::~Pianoroll ()
 
 	delete bg;
 	delete xcursor;
+}
+
+void
+Pianoroll::inspector_button_clicked ()
+{
+	if (inspector_scroller) {
+		set_inspector_visibility (!inspector_scroller->is_visible());
+	} else {
+		set_inspector_visibility (true);
+	}
+}
+
+void
+Pianoroll::set_inspector_visibility (bool yn)
+{
+	if (!inspector_scroller) {
+
+		if (!yn) {
+			/* nothing to do */
+			return;
+		}
+
+		inspector_scroller = new Gtk::ScrolledWindow; /* Note: not managed, must be explicitly deleted */
+		inspector_scroller->add (*midi_inspector);
+		inspector_scroller->set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+
+		UIConfiguration::instance().DPIReset.connect ([this]() { inspector_scroller->queue_resize(); });
+
+		midi_inspector->show_all ();
+	}
+
+	if (yn) {
+		if (!inspector_scroller->get_parent()) {
+			_hpacker.pack_start (*inspector_scroller, false, false);
+			_hpacker.reorder_child (*inspector_scroller, 0);
+		}
+		inspector_scroller->show();
+	} else {
+		if (inspector_scroller->get_parent()) {
+			_hpacker.remove (*inspector_scroller);
+		}
+		inspector_scroller->hide();
+	}
+
+	instant_save ();
 }
 
 void
@@ -176,31 +251,53 @@ Pianoroll::update_pitch_colors ()
 	for (auto & [region,view] : region_view_map) {
 		view->color_handler ();
 	}
+
+	NoteBase::save_colors ();
 }
 
 void
 Pianoroll::set_editing_policy (EditingPolicy ep)
 {
+	if (_editing_policy == AllViews && ep == ActiveView) {
+		/* clear selection to avoid keeping things that we won't be able to interact with */
+		for (auto & [region,view] : region_view_map) {
+			if (view != _active_view) {
+				view->clear_selection ();
+			}
+		}
+	}
+
 	_editing_policy = ep;
 	std::string txt;
 	switch (_editing_policy) {
 	case AllViews:
-		txt = _("All Views");
+		txt = _("All Regions");
 		break;
 	case ActiveView:
-		txt = _("Active View");
+		txt = _("Active Region");
 		break;
 	}
 
 	policy_dropdown.set_text (txt);
 
+	set_sensitivities ();
+}
+
+void
+Pianoroll::set_sensitivities ()
+{
 	if (_editing_policy == ActiveView) {
 		for (auto & [region,view] : region_view_map) {
-			view->set_sensitive ((view == _active_view));
+			bool is_active = (view == _active_view);
+			view->set_sensitive (is_active);
+			view->show_start (is_active);
+			view->show_end (is_active);
 		}
 	} else {
 		for (auto & [region,view] : region_view_map) {
 			view->set_sensitive (true);
+			view->show_start (false);
+			view->show_end (false);
 		}
 	}
 }
@@ -334,6 +431,8 @@ Pianoroll::pack_outer (Gtk::Box& box)
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
+	box.pack_start (inspector_button, false, false);
+
 	if (with_transport_controls) {
 		box.pack_start (play_box, false, false, 12);
 	}
@@ -346,11 +445,29 @@ Pianoroll::pack_outer (Gtk::Box& box)
 	if (expandable) {
 		box.pack_end (size_button, false, false);
 	}
+
+	ArdourWidgets::set_tooltip (automation_button, _("Select visible MIDI automation"));
+
+	box.pack_end (automation_button, false, false);
 	box.pack_end (colors_dropdown, false, false);
-	box.pack_end (region_dropdown, false, false);
-	box.pack_end (policy_dropdown, false, false);
-	region_dropdown.show ();
-	policy_dropdown.show ();
+
+	if (!single_region) {
+		box.pack_end (region_dropdown, false, false);
+		box.pack_end (policy_dropdown, false, false);
+		region_dropdown.show ();
+		policy_dropdown.show ();
+	}
+}
+
+void
+Pianoroll::automation_button_clicked ()
+{
+	Gtk::Menu* am = build_automation_menu ();
+	if (!am) {
+		return;
+	}
+
+	am->popup (1, 0);
 }
 
 void
@@ -398,7 +515,6 @@ Pianoroll::build_canvas ()
 	_canvas.MouseMotion.connect ([this](ArdourCanvas::Duple const & pos) { motion_track (pos); });
 	_canvas.set_background_color (UIConfiguration::instance().color ("arrange base"));
 	_canvas.signal_event().connect (sigc::mem_fun (*this, &Pianoroll::canvas_pre_event), false);
-	dynamic_cast<ArdourCanvas::GtkCanvas*>(&_canvas)->use_nsglview (UIConfiguration::instance().get_nsgl_view_mode () == NSGLHiRes);
 
 	_canvas.PreRender.connect (sigc::mem_fun(*this, &EditingContext::pre_render));
 
@@ -434,14 +550,16 @@ Pianoroll::build_canvas ()
 	CANVAS_DEBUG_NAME (transport_loop_range_rect, "pianoroll loop rect");
 	transport_loop_range_rect->hide();
 
-	/*a group to hold time (measure) lines */
+	/* a group to hold time (measure) lines
+	 * (grid lines are added to this group in EditingContext::maybe_draw_grid_lines)
+	 */
 	time_line_group = new ArdourCanvas::Container (h_scroll_group);
 	CANVAS_DEBUG_NAME (time_line_group, "pianoroll time line group");
 
 	n_timebars = 0;
 
 #if 0 /* these can't be used for anything useful, so don't display them until they can */
-	meter_bar = new ArdourCanvas::Rectangle (time_line_group, ArdourCanvas::Rect (0., 0, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
+	meter_bar = new ArdourCanvas::Rectangle (h_scroll_group, ArdourCanvas::Rect (0., 0, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
 	CANVAS_DEBUG_NAME (meter_bar, "Meter Bar");
 	meter_bar->set_fill(true);
 	meter_bar->set_outline(true);
@@ -452,7 +570,7 @@ Pianoroll::build_canvas ()
 
 	n_timebars++;
 
-	tempo_bar = new ArdourCanvas::Rectangle (time_line_group, ArdourCanvas::Rect (0.0, timebar_height * n_timebars, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
+	tempo_bar = new ArdourCanvas::Rectangle (h_scroll_group, ArdourCanvas::Rect (0.0, timebar_height * n_timebars, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
 	CANVAS_DEBUG_NAME (tempo_bar, "Tempo Bar");
 	tempo_bar->set_fill(true);
 	tempo_bar->set_outline(true);
@@ -464,7 +582,7 @@ Pianoroll::build_canvas ()
 	n_timebars++;
 #endif
 
-	bbt_ruler = new ArdourCanvas::Ruler (time_line_group, &bbt_metric, ArdourCanvas::Rect (0, timebar_height * n_timebars, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
+	bbt_ruler = new ArdourCanvas::Ruler (h_scroll_group, &bbt_metric, ArdourCanvas::Rect (0, timebar_height * n_timebars, ArdourCanvas::COORD_MAX, timebar_height * (n_timebars+1)));
 	bbt_ruler->set_font_description (UIConfiguration::instance().get_NormalBoldFont());
 	bbt_ruler->set_minor_font_description (UIConfiguration::instance().get_SmallFont());
 	Gtkmm2ext::Color base = UIConfiguration::instance().color ("ruler base");
@@ -479,6 +597,8 @@ Pianoroll::build_canvas ()
 
 	data_group = new ArdourCanvas::Container (hv_scroll_group);
 	CANVAS_DEBUG_NAME (data_group, "cue data group");
+
+	data_group->Event.connect (sigc::mem_fun (*this, &Pianoroll::data_group_event_handler));
 
 	// add a background color to match the main editor pianoroll look
 	ArdourCanvas::Rectangle* bg_rect = new ArdourCanvas::Rectangle (data_group, ArdourCanvas::Rect (0., 0., ArdourCanvas::COORD_MAX,  ArdourCanvas::COORD_MAX));
@@ -502,18 +622,14 @@ Pianoroll::build_canvas ()
 	prh->ExtendNoteSelection.connect (sigc::mem_fun (*this, &Pianoroll::extend_note_selection));
 	prh->ToggleNoteSelection.connect (sigc::mem_fun (*this, &Pianoroll::toggle_note_selection));
 
-	/* This must be called after prh and bg have had their view set */
-
-	double w, h;
-	prh->size_request (w, h);
-
-	_timeline_origin = w;
-
-	prh->set_position (Duple (0., n_timebars * timebar_height));
-	data_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebar_height * n_timebars));
-	no_scroll_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebar_height * n_timebars));
-	cursor_scroll_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebar_height * n_timebars));
-	h_scroll_group->set_position (Duple (_timeline_origin, 0.));
+	/* Position groups vertically (horizontal position will depend
+	 * on the presence of automation lanes
+	 */
+	prh->set_y_position (n_timebars * timebar_height);
+	no_scroll_group->set_y_position (timebar_height * n_timebars);
+	cursor_scroll_group->set_y_position (0);
+	h_scroll_group->set_y_position (0.);
+	hv_scroll_group->set_y_position (timebar_height * n_timebars);
 
 	_verbose_cursor.reset (new VerboseCursor (*this));
 
@@ -521,32 +637,21 @@ Pianoroll::build_canvas ()
 	_playhead_cursor = new EditorCursor (*this, X_("playhead"));
 	_playhead_cursor->set_sensitive (UIConfiguration::instance().get_sensitize_playhead());
 	_playhead_cursor->set_color (UIConfiguration::instance().color ("play head"));
-	_playhead_cursor->canvas_item().raise_to_top();
-	h_scroll_group->raise_to_top ();
 
 	_canvas.set_name ("MidiCueCanvas");
 	_canvas.add_events (Gdk::POINTER_MOTION_HINT_MASK | Gdk::SCROLL_MASK | Gdk::KEY_PRESS_MASK | Gdk::KEY_RELEASE_MASK);
 	_canvas.set_can_focus ();
 	_canvas.signal_show().connect (sigc::mem_fun (*this, &CueEditor::catch_pending_show_region));
 
-	midi_inspector = manage (new MidiInspector (*this));
-	midi_inspector->chord_box->ReplaceChord.connect ([this](std::vector<int> intervals) { replace_chord (intervals); });
-	midi_inspector->chord_box->InvertChord.connect ([this](bool up) { invert_selected_chord (up); });
-	midi_inspector->chord_box->DropChord.connect ([this](std::vector<int> which_notes) { drop_selected_chord (which_notes); });
-
-	Gtk::ScrolledWindow* sw (manage (new Gtk::ScrolledWindow));
-	sw->add (*midi_inspector);
-	sw->set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
-
-	Gtk::Requisition req;
-	midi_inspector->size_request (req);
-	sw->set_size_request (req.width, -1);
-
-	_hpacker.pack_start (*sw, false, false);
-	_hpacker.reorder_child (*sw, 0);
-
 	_toolbox.pack_start (_canvas_viewport, true, true);
 	_toolbox.reorder_child (_canvas_viewport, 1);
+}
+
+bool
+Pianoroll::data_group_event_handler (GdkEvent* ev)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+	return typed_event (data_group, ev, StreamItem);
 }
 
 void
@@ -574,25 +679,6 @@ Pianoroll::invert_selected_chord (bool up)
 
 		for (auto & [region,view] : region_view_map) {
 			view->invert_selected_chord (up);
-		}
-	}
-}
-
-void
-Pianoroll::add_semitone_interval (int semitones)
-{
-	if (_editing_policy == ActiveView) {
-
-		if (!_active_view) {
-			return;
-		}
-
-		_active_view->add_semitone_interval (semitones);
-
-	} else if (_editing_policy == AllViews) {
-
-		for (auto & [region,view] : region_view_map) {
-			view->add_semitone_interval (semitones);
 		}
 	}
 }
@@ -694,10 +780,7 @@ Pianoroll::maybe_update ()
 			}
 		}
 
-	} else if (_active_view->midi_region()) {
-
-		Temporal::TempoMap::SharedPtr global_tempo_map (Temporal::TempoMap::global_fetch());
-		Temporal::TempoMap::SharedPtr local_tempo_map (Temporal::TempoMap::use());
+	} else if (_active_view && _active_view->midi_region()) {
 
 		/* Timeline region editor */
 
@@ -705,7 +788,27 @@ Pianoroll::maybe_update ()
 			return;
 		}
 
-		samplepos_t pos = _session->audible_sample();
+		position_playhead_cursor (_session->audible_sample());
+
+	} else {
+		_playhead_cursor->set_position (0);
+	}
+
+	assert (_session);
+	if (_session && _session->transport_rolling() && follow_playhead() && !_scroll_drag) {
+		reset_x_origin_to_follow_playhead ();
+	}
+}
+
+void
+Pianoroll::position_playhead_cursor (samplepos_t pos)
+{
+	samplepos_t spos;
+
+	if (_active_view && _active_view->midi_region()) {
+
+		Temporal::TempoMap::SharedPtr global_tempo_map (Temporal::TempoMap::global_fetch());
+		Temporal::TempoMap::SharedPtr local_tempo_map (Temporal::TempoMap::use());
 
 		/* find out the beat time represented by pos in the global map,
 		 * convert back to sample position with the local map
@@ -715,21 +818,17 @@ Pianoroll::maybe_update ()
 
 		/* Do the same for the source position */
 
-		samplepos_t spos = local_tempo_map->sample_at (global_tempo_map->quarters_at (_active_view->midi_region()->source_position()));
-
-		if (pos < spos) {
-			_playhead_cursor->set_position (0);
-		} else {
-			_playhead_cursor->set_position (pos - spos);
-		}
+		spos = local_tempo_map->sample_at (global_tempo_map->quarters_at (_active_view->midi_region()->source_position()));
 
 	} else {
-		_playhead_cursor->set_position (0);
+
+		spos = pos;
 	}
 
-	assert (_session);
-	if (_session && _session->transport_rolling() && follow_playhead() && !_scroll_drag) {
-		reset_x_origin_to_follow_playhead ();
+	if (pos < spos) {
+		_playhead_cursor->set_position (0);
+	} else {
+		_playhead_cursor->set_position (pos - spos);
 	}
 }
 
@@ -765,10 +864,27 @@ Pianoroll::canvas_enter_leave (GdkEventCrossing* ev)
 void
 Pianoroll::partition_height ()
 {
+	/* XXX: partition_height() does a little more than it's name suggest,
+	 * 		it could be worth splitting or renaming it.
+	 */
+
 	double timebars = n_timebars * timebar_height;
 	double data_height = _visible_canvas_height - timebars;
 	double note_area_height = automation_lanes.empty() ? data_height : floor (2 * data_height / 3.);
-	double automation_height = floor (data_height - note_area_height);
+	double automation_height = data_height - note_area_height;
+
+	/* We need a wide scroomer if there are any automation lanes shown
+	 * otherthise there won't be enough space for lane labels
+	 */
+	prh->set_force_show_scroomer (!automation_lanes.empty());
+
+	_track_canvas_width = _visible_canvas_width - prh->x1();
+	_timeline_origin = prh->x1();
+
+	h_scroll_group->set_x_position (_timeline_origin);
+	hv_scroll_group->set_x_position (_timeline_origin);
+	no_scroll_group->set_x_position (_timeline_origin);
+	cursor_scroll_group->set_x_position (_timeline_origin);
 
 	bg->set_size (_visible_canvas_width, note_area_height);
 	prh->set (ArdourCanvas::Rect (0, 0, prh->x1(), note_area_height));
@@ -781,13 +897,13 @@ Pianoroll::partition_height ()
 	}
 
 	double ay = note_area_height;
-	double per_lane = floor (automation_height / automation_lanes.size()) - 2;
+	double per_lane = automation_height / automation_lanes.size();
 
 	for (auto & [param, lane] : automation_lanes) {
 		lane->group->set_position (ArdourCanvas::Duple (0., ay));
 		lane->group->set (ArdourCanvas::Rect (0., 0., ArdourCanvas::COORD_MAX, per_lane));
-		lane->label->set_position (ArdourCanvas::Duple (8, ay + 18));
-		ay += per_lane + 2;
+		lane->label_group->set_position (ArdourCanvas::Duple (0., ay + timebars));
+		ay += per_lane;
 	}
 
 	for (auto & [region,view] : region_view_map) {
@@ -800,9 +916,10 @@ Evoral::Parameter
 Pianoroll::automation_by_y (double y)
 {
 	ArdourCanvas::Duple d (0., y);
+	double timebars = n_timebars * timebar_height;
 
 	for (auto & [param,lane] : automation_lanes) {
-		ArdourCanvas::Rect r (lane->group->get().translate (lane->group->position()));
+		ArdourCanvas::Rect r (lane->group->get().translate (lane->group->position()).translate (ArdourCanvas::Duple (0, timebars)));
 		if (r.contains (d)) {
 			return param;
 		}
@@ -819,17 +936,7 @@ Pianoroll::canvas_allocate (Gtk::Allocation alloc)
 	_visible_canvas_width = alloc.get_width();
 	_visible_canvas_height = alloc.get_height();
 
-	double timebars = n_timebars * timebar_height;
-
-	_track_canvas_width = _visible_canvas_width - prh->x1();
-	_timeline_origin = prh->x1();
-
 	partition_height ();
-
-	data_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebars));
-	no_scroll_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebars));
-	cursor_scroll_group->set_position (ArdourCanvas::Duple (_timeline_origin, timebars));
-	h_scroll_group->set_position (Duple (_timeline_origin, 0.));
 
 	if (!xcursor) {
 		xcursor = new CrossCursor (_canvas.root());
@@ -843,7 +950,7 @@ Pianoroll::canvas_allocate (Gtk::Allocation alloc)
 	if (zoom_in_allocate) {
 
 		if (!_active_view || !maybe_set_from_rsu (_active_view->midi_region()->id())) {
-			zoom_to_show (max_zoom_extent());
+			zoom_to_show (get_context_extent());
 		}
 		if (_region) {
 			/* XXXX */
@@ -936,6 +1043,8 @@ Pianoroll::canvas_control_point_event (GdkEvent* event, ArdourCanvas::Item* item
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
+	clicked_control_point = cp;
+
 	return typed_event (item, event, ControlPointItem);
 }
 
@@ -1014,6 +1123,14 @@ Pianoroll::button_press_handler (ArdourCanvas::Item* item, GdkEvent* event, Item
 		return false;
 	}
 
+	button_selection (item, event, item_type);
+
+	if (!_drags->active () && (Keyboard::is_delete_event (&event->button))) {
+
+		/* handled by button release */
+		return true;
+	}
+
 	switch (event->button.button) {
 	case 1:
 		return button_press_handler_1 (item, event, item_type);
@@ -1024,6 +1141,7 @@ Pianoroll::button_press_handler (ArdourCanvas::Item* item, GdkEvent* event, Item
 		break;
 
 	case 3:
+		return button_press_handler_3 (item, event, item_type);
 		break;
 
 	default:
@@ -1041,43 +1159,37 @@ Pianoroll::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, It
 	EC_LOCAL_TEMPO_SCOPE;
 
 	NoteBase* note = nullptr;
-	Evoral::Parameter param (NullAutomation);
-
+	Evoral::Parameter param = automation_by_y (event->button.y);
 	Editing::MouseMode mouse_mode = current_mouse_mode();
+
+	_mouse_changed_selection = false;
+
 	switch (item_type) {
+	case StreamItem:
+		if (Keyboard::modifier_state_equals (event->button.state, ArdourKeyboard::slip_contents_modifier ())) {
+			std::list<SlipDraggable*> sdl;
+			sdl.push_back (this);
+			_drags->set (new RegionSlipContentsDrag (*this, item, this, sdl, Temporal::AudioTime), event);
+			return true;
+		}
+		return false;
+
 	case NoteItem:
 		/* Existing note: allow trimming/motion */
 		if ((note = reinterpret_cast<NoteBase*> (item->get_data ("notebase")))) {
 			if (note->big_enough_to_trim() && note->mouse_near_ends()) {
 				_drags->set (new NoteResizeDrag (*this, item), event, get_canvas_cursor());
 			} else {
-				NoteDrag* nd = new NoteDrag (*this, item);
-				nd->set_bounding_item (data_group);
-				_drags->set (nd, event);
+				_drags->set (new NoteDrag (*this, item), event);
 			}
 		}
 		return true;
 
-	case ControlPointItem:
-		if (mouse_mode == Editing::MouseContent) {
-			ControlPointDrag* cpd = new ControlPointDrag (*this, item);
-
-			ControlPoint* cp = reinterpret_cast<ControlPoint*> (item->get_data ("control_point"));
-			if (cp) {
-				AutomationLine& line (cp->line());
-				Evoral::Parameter line_param (line.the_list()->parameter());
-				for (auto & [param,lane] : automation_lanes) {
-					if (param == line_param) {
-						cpd->set_bounding_item (lane->group);
-						break;
-					}
-				}
-			}
-			_drags->set (cpd, event);
-		}
+	case ControlPointItem: {
+		_drags->set (new ControlPointDrag (*this, item), event);
 		return true;
 		break;
-
+	}
 	case VelocityItem:
 		/* mouse mode independent - always allow drags */
 		_drags->set (new LollipopDrag (*this, item), event);
@@ -1087,9 +1199,13 @@ Pianoroll::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, It
 	case VelocityBaseItem:
 		switch (mouse_mode) {
 		case Editing::MouseContent:
-			/* rubberband drag to select notes */
-			_drags->set (new RubberbandSelectDrag (*this, item, [&](GdkEvent* ev, timepos_t const & pos) { return _active_view->velocity_rb_click (ev, pos); }), event);
-			break;
+			{
+				/* rubberband drag to select lollipops
+				 * this will fallback to control points
+				 */
+				_drags->set (new MidiLollipopsSelectDrag (*this, item, [&](GdkEvent* ev, timepos_t const & pos) { midi_action(&PianorollMidiView::clear_selection); return true; }), event);
+				break;
+			}
 		case Editing::MouseDraw:
 			_drags->set (new VelocityLineDrag (*this, *static_cast<ArdourCanvas::Rectangle*>(item), false, Temporal::BeatTime), event);
 			break;
@@ -1101,50 +1217,50 @@ Pianoroll::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, It
 
 	case AutomationTrackItem:
 		switch (mouse_mode) {
-		case Editing::MouseContent:
-			/* rubberband drag to select automation points */
-			param = automation_by_y (event->button.y);
-			if (param.type() != NullAutomation) {
-				_drags->set (new RubberbandSelectDrag (*this, item, [this,param](GdkEvent* ev, timepos_t const & pos) { return _active_view->automation_rb_click (ev, pos, param); }), event);
+		case Editing::MouseContent: {
+			/* rubberband drag to select automation points
+			 * We use MidiRubberbandSelectDrag here to allow selecting notes too
+			 * and fallback to control points if no note is selected
+			 */
+			if (param.type () != NullAutomation) {
+				_drags->set (new MidiRubberbandSelectDrag (*this, _active_view, [this,param](GdkEvent* ev,timepos_t const & pos) { return _active_view->automation_rb_click (ev, pos, param); }), event);
 			}
 			break;
-		case Editing::MouseDraw:
-			param = automation_by_y (event->button.y);
-			if (param.type() != NullAutomation) {
+		}
+		case Editing::MouseDraw: {
+			if (param.type () != NullAutomation) {
 				_drags->set (new AutomationDrawDrag (*this, nullptr, *static_cast<ArdourCanvas::Rectangle*>(item), false, Temporal::BeatTime,
 				                                     [this,param](GdkEvent* ev, timepos_t const & pos) { return _active_view->automation_rb_click (ev, pos, param); }), event);
 			}
 			break;
+		}
 		default:
 			break;
 		}
 		return true;
 		break;
 
-	case EditorAutomationLineItem: {
-		ARDOUR::SelectionOperation op = ArdourKeyboard::selection_type (event->button.state);
-		select_automation_line (&event->button, item, op);
-		if (mouse_mode == Editing::MouseContent) {
-			LineDrag* ld = new LineDrag (*this, item, [&](GdkEvent* ev,timepos_t const & pos, double) { _active_view->line_drag_click (ev, pos); });
-			AutomationLine* line = reinterpret_cast<AutomationLine*> (item->get_data ("line"));
-			if (line) {
-				Evoral::Parameter line_param (line->the_list()->parameter());
-				for (auto & [param,lane] : automation_lanes) {
-					if (param == line_param) {
-						ld->set_bounding_item (lane->group);
-						break;
-					}
-				}
+	case EditorAutomationLineItem:
+		if (param.type () != NullAutomation) {
+			if (mouse_mode == Editing::MouseContent) {
+				_drags->set (new LineDrag (*this, item, [this,param](GdkEvent* ev,timepos_t const & pos, double) { _active_view->automation_rb_click (ev, pos, param); }), event);
+			} else if (mouse_mode == Editing::MouseDraw) {
+				_drags->set (new AutomationDrawDrag (*this, nullptr, *static_cast<ArdourCanvas::Rectangle*>(item), false, Temporal::BeatTime,
+													 [this,param](GdkEvent* ev, timepos_t const & pos) { return _active_view->automation_rb_click (ev, pos, param); }), event);
 			}
-			_drags->set (ld, event);
+			return true;
 		}
-		return true;
-	}
-
+		break;
 	case ClipStartItem: {
 		ArdourCanvas::Rectangle* r = dynamic_cast<ArdourCanvas::Rectangle*> (item);
 		if (r) {
-			_drags->set (new ClipStartDrag (*this, *r), event);
+			switch (current_mouse_mode()) {
+			case Editing::MouseContent:
+				_drags->set (new ClipStartDrag (*this, *r), event);
+				break;
+			default:
+				return false;
+			}
 		}
 		return true;
 		break;
@@ -1153,7 +1269,13 @@ Pianoroll::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, It
 	case ClipEndItem: {
 		ArdourCanvas::Rectangle* r = dynamic_cast<ArdourCanvas::Rectangle*> (item);
 		if (r) {
-			_drags->set (new ClipEndDrag (*this, *r), event);
+			switch (current_mouse_mode()) {
+			case Editing::MouseContent:
+				_drags->set (new ClipEndDrag (*this, *r), event);
+				break;
+			default:
+				return false;
+			}
 		}
 		return true;
 		break;
@@ -1167,19 +1289,49 @@ Pianoroll::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, It
 }
 
 bool
-Pianoroll::button_press_handler_2 (ArdourCanvas::Item*, GdkEvent*, ItemType)
+Pianoroll::button_press_handler_2 (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
 {
-	EC_LOCAL_TEMPO_SCOPE;
-
-	return true;
+	/* For now we treat middle-clicks like left-clicks
+	 * and let the Drag decide what to do with it (e.g. axis constraint)
+	 */
+	return button_press_handler_1 (item, event, item_type);
 }
+
+bool
+Pianoroll::button_press_handler_3 (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
+{
+	if (Keyboard::is_context_menu_event (&event->button)) {
+
+		switch (item_type) {
+		case VelocityItem:
+			[[fallthrough]];
+		case NoteItem:
+			popup_note_context_menu (item, event);
+			break;
+		case ControlPointItem:
+			popup_control_point_context_menu (item, event);
+			break;
+		case EditorAutomationLineItem:
+			break;
+		default:
+			popup_region_context_menu (item, event);
+			break;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
 
 bool
 Pianoroll::button_release_handler (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
 {
-	NoteBase* e;
-
 	EC_LOCAL_TEMPO_SCOPE;
+
+	NoteBase* note;
+	ControlPoint* control_point;
 
 	if (!Keyboard::is_context_menu_event (&event->button)) {
 
@@ -1193,52 +1345,56 @@ Pianoroll::button_release_handler (ArdourCanvas::Item* item, GdkEvent* event, It
 			}
 		}
 
-		if (event->button.button == 2) {
-			switch (current_mouse_mode()) {
-			case Editing::MouseContent:
-			case Editing::MouseDraw:
-				switch (item_type) {
-				case NoteItem:
-					e = reinterpret_cast<NoteBase*> (item->get_data ("notebase"));
-					assert (e);
-					if (midi_view()) {
-						midi_view()->delete_note (e->note());
-					}
-					return true;
-				default:
-					break;
-				}
-				break;
-			default:
-				break;
-			}
-			return true;
-		}
+	}
 
-	} else {
+	if (!_drags->active () && Keyboard::is_delete_event (&event->button)) {
 
 		switch (item_type) {
+		case VelocityItem:
+			[[fallthrough]];
 		case NoteItem:
-			if (internal_editing()) {
-				popup_note_context_menu (item, event);
-				return true;
+			note = reinterpret_cast<NoteBase*> (item->get_data ("notebase"));
+			if (note) {
+				note->midi_view().delete_note (note->note());
 			}
 			break;
-		case RegionItem:
-			if (internal_editing()) {
-				popup_region_context_menu (item, event);
-				return true;
+		case ControlPointItem:
+			control_point = reinterpret_cast<ControlPoint *> (item->get_data ("control_point"));
+			if (control_point) {
+				control_point->line().remove_point (*control_point);
 			}
 			break;
 		default:
 			break;
 		}
-
-		popup_note_context_menu (item, event);
 		return true;
+
+	}
+
+	if (event->button.button == 1) {
+		/* do any (de)selection operations that should occur on button release */
+		button_selection (item, event, item_type);
 	}
 
 	return false;
+}
+
+
+void
+Pianoroll::popup_control_point_context_menu (ArdourCanvas::Item* item, GdkEvent* event)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	using namespace Gtk;
+	using namespace Menu_Helpers;
+
+	Menu* m = new Menu;
+	MenuList& items (m->items());
+
+	items.push_back (MenuElem (_("Edit..."), sigc::bind (sigc::mem_fun (*this, &EditingContext::edit_control_point), item)));
+	items.push_back (MenuElem (_("Delete"), sigc::bind (sigc::mem_fun (*this, &EditingContext::remove_control_point), item)));
+
+	m->popup (event->button.button, event->button.time);
 }
 
 void
@@ -1246,36 +1402,25 @@ Pianoroll::popup_region_context_menu (ArdourCanvas::Item* item, GdkEvent* event)
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
-	using namespace Gtk::Menu_Helpers;
+	using namespace Gtk;
+	using namespace Menu_Helpers;
 
-	if (!_active_view) {
-		return;
+	Menu* m = new Menu;
+	MenuList& items (m->items());
+
+	items.push_back (MenuElem (_("Quantize..."), sigc::mem_fun (*this, &EditingContext::quantize_region)));
+	items.push_back (MenuElem (_("Legatize"), sigc::bind(sigc::mem_fun (*this, &EditingContext::legatize_region), false)));
+	items.push_back (MenuElem (_("Transform..."), sigc::mem_fun (*this, &EditingContext::transform_region)));
+	items.push_back (MenuElem (_("Remove Overlap"), sigc::bind(sigc::mem_fun (*this, &EditingContext::legatize_region), true)));
+	// items.push_back (MenuElem (_("Insert Patch Change..."), sigc::bind (sigc::mem_fun (*this, &EditingContext::insert_patch_change), false)));
+	// items.push_back (MenuElem (_("Insert Patch Change..."), sigc::bind (sigc::mem_fun (*this, &EditingContext::insert_patch_change), true)));
+
+	Menu* am = build_automation_menu ();
+	if (am) {
+		items.push_back (MenuElem (_("Automation"), *am));
 	}
 
-	const uint32_t sel_size = _active_view->selection_size ();
-	MidiViews mvs ({_active_view});
-
-	MenuList& items = _region_context_menu.items();
-	items.clear();
-
-	if (sel_size > 0) {
-		items.push_back (MenuElem(_("Delete"), sigc::mem_fun (*_active_view, &MidiView::delete_selection)));
-	}
-
-	items.push_back(MenuElem(_("Edit..."), sigc::bind(sigc::mem_fun(*this, &EditingContext::edit_notes), _active_view)));
-	items.push_back(MenuElem(_("Transpose..."),  sigc::bind(sigc::mem_fun(*this, &EditingContext::transpose_regions), mvs)));
-	items.push_back(MenuElem(_("Legatize"), sigc::bind(sigc::mem_fun(*this, &EditingContext::legatize_regions), mvs, false)));
-	if (sel_size < 2) {
-		items.back().set_sensitive (false);
-	}
-	items.push_back(MenuElem(_("Quantize..."), sigc::bind(sigc::mem_fun(*this, &EditingContext::quantize_regions), mvs)));
-	items.push_back(MenuElem(_("Remove Overlap"), sigc::bind(sigc::mem_fun(*this, &EditingContext::legatize_regions), mvs, true)));
-	if (sel_size < 2) {
-		items.back().set_sensitive (false);
-	}
-	items.push_back(MenuElem(_("Transform..."), sigc::bind(sigc::mem_fun(*this, &EditingContext::transform_regions), mvs)));
-
-	_region_context_menu.popup (event->button.button, event->button.time);
+	m->popup (event->button.button, event->button.time);
 }
 
 bool
@@ -1315,6 +1460,10 @@ Pianoroll::note_left ()
 void
 Pianoroll::motion_track (ArdourCanvas::Duple const & pos)
 {
+	if (!UIConfiguration::instance().get_use_cross_cursor()) {
+		return;
+	}
+
 	assert (xcursor);
 
 	if (!_drags->active()) {
@@ -1342,14 +1491,7 @@ Pianoroll::motion_track (ArdourCanvas::Duple const & pos)
 
 	xcursor->show ();
 
-	/* when events arrive in the canvas, they are adjusted to canvas
-	   coordinates by using the "best" scrollgroup, which will always be
-	   the HV scroll group. Reverse this transformation to get back to
-	   window coordinates. Canvas::canvas_to_window() doesn't do
-	   specifically this transformation, for various reasons.
-	*/
-
-	ArdourCanvas::Duple xc (ArdourCanvas::Duple (pos.x, pos.y).translate (-hv_scroll_group->scroll_offset()));
+	ArdourCanvas::Duple xc (pos);
 
 	ArdourCanvas::Item const * bounds = _drags->drags().front()->bounding_item();
 
@@ -1382,16 +1524,6 @@ Pianoroll::key_press_handler (ArdourCanvas::Item*, GdkEvent* ev, ItemType)
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
-
-	switch (ev->key.keyval) {
-	case GDK_d:
-		set_mouse_mode (Editing::MouseDraw);
-		break;
-	case GDK_e:
-		set_mouse_mode (Editing::MouseContent);
-		break;
-	}
-
 	return true;
 }
 
@@ -1401,18 +1533,6 @@ Pianoroll::key_release_handler (ArdourCanvas::Item*, GdkEvent*, ItemType)
 	EC_LOCAL_TEMPO_SCOPE;
 
 	return true;
-}
-
-void
-Pianoroll::set_mouse_mode (Editing::MouseMode m, bool force)
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-	if (m != Editing::MouseDraw && m != Editing::MouseContent) {
-		return;
-	}
-
-	EditingContext::set_mouse_mode (m, force);
 }
 
 void
@@ -1437,15 +1557,32 @@ Pianoroll::midi_action (void (MidiView::*method)())
 }
 
 void
+Pianoroll::midi_action (void (PianorollMidiView::*method)())
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (_editing_policy == ActiveView) {
+
+		if (!_active_view) {
+			return;
+		}
+
+		(_active_view->*method) ();
+
+	} else if (_editing_policy == AllViews) {
+
+		for (auto & [region,view] : region_view_map) {
+			(view->*method) ();
+		}
+	}
+}
+
+void
 Pianoroll::escape ()
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
-	if (!_active_view) {
-		return;
-	}
-
-	_active_view->clear_selection ();
+	midi_action (&PianorollMidiView::clear_selection);
 }
 
 Gdk::Cursor*
@@ -1563,7 +1700,7 @@ Pianoroll::which_canvas_cursor (ItemType type) const
 			break;
 		case ClipEndItem:
 		case ClipStartItem:
-			cursor = _cursors->expand_left_right;
+			cursor = _cursors->midi_pencil;
 			break;
 		case RegionItem:
 			cursor = _cursors->midi_pencil;
@@ -1656,8 +1793,11 @@ Pianoroll::trigger_prop_change (PBD::PropertyChange const & what_changed)
 	EC_LOCAL_TEMPO_SCOPE;
 
 	if (what_changed.contains (Properties::region)) {
-		std::shared_ptr<MidiRegion> mr = std::dynamic_pointer_cast<MidiRegion> (ref.trigger()->the_region());
-		set_region (mr);
+		clear_regions ();
+		unset_region ();
+		if (ref.trigger()) {
+			set_region (ref.trigger()->the_region());
+		}
 	}
 }
 
@@ -1685,12 +1825,15 @@ Pianoroll::make_a_region ()
 		ref.trigger()->set_region (mr);
 	}
 
+	add_region (mr, _track);
 	set_region (mr);
 }
 
 void
 Pianoroll::unset_region ()
 {
+	/* no local tempo map scope, since it depends on the the region */
+
 	if (region_view_map.empty()) {
 		CueEditor::unset_region ();
 		// _active_view->set_region (nullptr);
@@ -1700,13 +1843,169 @@ Pianoroll::unset_region ()
 void
 Pianoroll::unset_trigger ()
 {
+	/* no local tempo map scope, since it depends on the the region */
+
 	CueEditor::unset_trigger ();
 }
 
 void
-Pianoroll::add_region (std::shared_ptr<ARDOUR::Region> region, std::shared_ptr<ARDOUR::MidiTrack> track)
+Pianoroll::replace_region (std::shared_ptr<ARDOUR::Region> region, std::shared_ptr<ARDOUR::MidiTrack> track)
 {
-	PianorollMidiView* new_view = new PianorollMidiView (track, *data_group, *no_scroll_group, *this, *bg);
+	/* no local tempo map scope, since it depends on the the region */
+
+	view_connections.drop_connections ();
+	for (auto & [region,view] : region_view_map) {
+		delete view;
+	}
+	region_view_map.clear ();
+
+	add_region (region, track);
+	set_region (region);
+}
+
+void
+Pianoroll::set_region (std::shared_ptr<ARDOUR::Region> region)
+{
+	/* no local tempo map scope, since it depends on the the region */
+
+	CueEditor::set_region (region);
+
+	if (_visible_pending_region) {
+		return;
+	}
+
+	/* unset everything */
+
+	for (auto & [param,lane] : automation_lanes) {
+		(void) lane->group->set_data ("linemerger", nullptr);
+	}
+
+	_active_view = nullptr;
+	view_connections.drop_connections ();
+	_update_connection.disconnect ();
+	selection_connection.disconnect ();
+	midi_inspector->set_region (_session, nullptr);
+	bg->disconnect_property_changes ();
+
+	if (!region) {
+		clear_regions ();
+
+		std::shared_ptr<ARDOUR::MidiTrack> track (std::dynamic_pointer_cast<ARDOUR::MidiTrack> (_track));
+		empty_view = new PianorollMidiView (track, *data_group, *no_scroll_group, *this, *bg);
+		set_inspector_visibility (false);
+
+		/* make sure note names can be used */
+		prh->instrument_info_change ();
+		return;
+	}
+
+	_update_connection = Timers::super_rapid_connect (sigc::mem_fun (*this, &CueEditor::maybe_update));
+
+	std::shared_ptr<MidiRegion> r (std::dynamic_pointer_cast<ARDOUR::MidiRegion> (region));
+
+	auto rvm = region_view_map.find (region);
+
+	if (rvm == region_view_map.end()) {
+		error << _("Attempt to set pianoroll region that was not added!") << endmsg;
+		return;
+	}
+
+	/* OK, time to switch the "active" view */
+
+	_active_view = rvm->second;
+	CueEditor::set_track (_active_view->midi_track());
+	bg->connect_property_changes ();
+
+	set_sensitivities ();
+
+	_active_view->VisibleChannelChanged.connect (view_connections, invalidator (*this), std::bind (&Pianoroll::visible_channel_changed, this), gui_context());
+	selection_connection = _active_view->SelectionChanged.connect ([this]() { our_midi_view_selection_changed (); });
+
+	set_visible_channel (_active_view->pick_visible_channel());
+
+	for (auto & [param,lane] : automation_lanes) {
+		lane->group->set_data ("linemerger", _active_view);
+	}
+
+	/* Visible note range should always span all regions on display */
+
+	uint8_t lowest_note = 127;
+	uint8_t highest_note = 0;
+
+	for (auto & [region,view] : region_view_map) {
+		std::shared_ptr<ARDOUR::SMFSource> smf (std::dynamic_pointer_cast<ARDOUR::SMFSource> (region->source()));
+		assert (smf);
+		lowest_note = std::min (lowest_note, smf->model()->lowest_note());
+		highest_note = std::max (highest_note, smf->model()->highest_note());
+	}
+
+	(void) bg->update_data_note_range (lowest_note, highest_note);
+	bg->apply_note_range (lowest_note, highest_note, true);
+
+	if (!_active_view || !maybe_set_from_rsu (_active_view->midi_region()->id())) {
+		/* Compute zoom level to show entire source plus some margin if possible */
+		zoom_to_show (get_context_extent());
+	}
+
+	if (region_view_map.size() > 1) {
+		show_automation_for_all ();
+	}
+
+	if (r->source()->empty()) {
+		std::shared_ptr<MidiTrack> mt (std::dynamic_pointer_cast<ARDOUR::MidiTrack> (_track));
+		if (mt) {
+			note_mode_actions[mt->note_mode()]->set_active (true);
+		}
+	}
+
+	region_dropdown.set_active (region->name());
+	midi_inspector->set_region (_session, _active_view->midi_region());
+
+	if (automation_lanes.empty()) {
+		/* if no automation lane is added, partition_height() is not called
+		 * and we might end up with the wrong prh width
+		 */
+		partition_height ();
+	}
+}
+
+void
+Pianoroll::add_region (std::shared_ptr<ARDOUR::Region> region, std::shared_ptr<ARDOUR::Track> tr)
+{
+	/* no local tempo map scope, since it depends on the the region */
+
+	std::shared_ptr<ARDOUR::MidiTrack> track (std::dynamic_pointer_cast<ARDOUR::MidiTrack> (tr));
+
+	if (single_region && !region_view_map.empty()) {
+		replace_region (region, track);
+		return;
+	}
+
+	if (!region || !track) {
+		/* this happens when used in on the cue page, and
+		   CueEditor::set_trigger() is called with an empty slot (no
+		   region, but the track is known). We need an empty MidiView
+		   so that we can edit using NoteCreateDrags (for
+		   example). When a NoteCreateDrag starts, it will call
+		   ::make_a_region(), and when it is finished, it will call
+		   ::add_region() with the region thus created.
+		*/
+		empty_view = new PianorollMidiView (track, *data_group, *no_scroll_group, *this, *bg);
+		set_inspector_visibility (false);
+		return;
+	}
+
+
+	PianorollMidiView* new_view;
+
+	if (empty_view) {
+		/* Take over the empty view - CueEditor case */
+		new_view = empty_view;
+		empty_view = nullptr;
+	} else {
+		/* need a new MidiView - editor bottom pane/pianoroll window cases */
+		new_view = new PianorollMidiView (track, *data_group, *no_scroll_group, *this, *bg);
+	}
 
 	std::shared_ptr<ARDOUR::MidiRegion> mr (std::dynamic_pointer_cast<ARDOUR::MidiRegion> (region));
 	assert (mr);
@@ -1725,8 +2024,42 @@ Pianoroll::add_region (std::shared_ptr<ARDOUR::Region> region, std::shared_ptr<A
 }
 
 void
+Pianoroll::remove_regions ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	set_region (nullptr);
+	clear_regions ();
+}
+
+void
+Pianoroll::clear_regions ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	std::vector<MidiView*> mvs;
+
+	if (empty_view) {
+		delete empty_view;
+		empty_view = nullptr;
+	}
+
+	for (auto & [region,view] : region_view_map) {
+		mvs.push_back (view);
+	}
+
+	region_view_map.clear ();
+
+	for (auto & mv : mvs) {
+		delete mv;
+	}
+}
+
+void
 Pianoroll::remove_region (std::shared_ptr<ARDOUR::Region> region)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	auto rvm = region_view_map.find (region);
 	if (rvm == region_view_map.end()) {
 		return;
@@ -1745,9 +2078,12 @@ Pianoroll::remove_region (std::shared_ptr<ARDOUR::Region> region)
 void
 Pianoroll::rebuild_region_dropdown ()
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	region_dropdown.clear_items ();
 	for (auto & [region,view] : region_view_map) {
 		std::weak_ptr<ARDOUR::Region> wr (region);
+
 		region_dropdown.add_menu_elem (Gtk::Menu_Helpers::MenuElem (region->name(), [this,wr]() { std::shared_ptr<ARDOUR::Region> r (wr.lock()); if (r) set_region (r); }));
 	}
 }
@@ -1755,6 +2091,8 @@ Pianoroll::rebuild_region_dropdown ()
 void
 Pianoroll::region_going_away (std::weak_ptr<ARDOUR::Region> wr)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	std::shared_ptr<ARDOUR::Region> region (wr.lock());
 	if (!region) {
 		return;
@@ -1782,132 +2120,80 @@ Pianoroll::region_going_away (std::weak_ptr<ARDOUR::Region> wr)
 }
 
 void
-Pianoroll::set_region (std::shared_ptr<ARDOUR::Region> region)
-{
-	CueEditor::set_region (region);
-
-	if (_visible_pending_region) {
-		return;
-	}
-
-	/* unset everything */
-
-	for (auto & [param,lane] : automation_lanes) {
-		(void) lane->group->set_data ("linemerger", nullptr);
-	}
-
-	_active_view = nullptr;
-	view_connections.drop_connections ();
-	_update_connection.disconnect ();
-	selection_connection.disconnect ();
-
-	if (!region) {
-		return;
-	}
-
-	std::shared_ptr<MidiRegion> r (std::dynamic_pointer_cast<ARDOUR::MidiRegion> (region));
-
-	auto rvm = region_view_map.find (region);
-
-	if (rvm == region_view_map.end()) {
-		error << _("Attempt to set pianoroll region that was not added!") << endmsg;
-		return;
-	}
-
-	/* OK, time to switch the "active" view */
-
-	_active_view = rvm->second;
-	CueEditor::set_track (_active_view->midi_track());
-
-	if (_editing_policy == ActiveView) {
-		for (auto & [region,view] : region_view_map) {
-			view->set_sensitive ((view == _active_view));
-		}
-	} else {
-		for (auto & [region,view] : region_view_map) {
-			view->set_sensitive (true);
-		}
-	}
-
-	_active_view->VisibleChannelChanged.connect (view_connections, invalidator (*this), std::bind (&Pianoroll::visible_channel_changed, this), gui_context());
-	selection_connection = _active_view->SelectionChanged.connect ([this]() { midi_view_selection_changed (); });
-
-	set_visible_channel (_active_view->pick_visible_channel());
-
-	for (auto & [param,lane] : automation_lanes) {
-		lane->group->set_data ("linemerger", _active_view);
-	}
-
-	/* Visible note range should always span all regions on display */
-
-	uint8_t lowest_note = 127;
-	uint8_t highest_note = 0;
-
-	for (auto & [region,view] : region_view_map) {
-		std::shared_ptr<ARDOUR::SMFSource> smf (std::dynamic_pointer_cast<ARDOUR::SMFSource> (region->source()));
-		assert (smf);
-		lowest_note = std::min (lowest_note, smf->model()->lowest_note());
-		highest_note = std::max (highest_note, smf->model()->highest_note());
-	}
-
-	(void) bg->update_data_note_range (lowest_note, highest_note);
-	bg->apply_note_range (lowest_note, highest_note, true);
-
-	if (!_active_view || !maybe_set_from_rsu (_active_view->midi_region()->id())) {
-		/* Compute zoom level to show entire source plus some margin if possible */
-		zoom_to_show (max_zoom_extent());
-	}
-
-	if (region_view_map.size() > 1) {
-		show_automation_for_all ();
-	}
-
-	if (r->source()->empty()) {
-		std::shared_ptr<MidiTrack> mt (std::dynamic_pointer_cast<ARDOUR::MidiTrack> (_track));
-		if (mt) {
-			note_mode_actions[mt->note_mode()]->set_active (true);
-		}
-	}
-
-	region_dropdown.set_active (region->name());
-}
-
-void
 Pianoroll::apply_note_range (uint8_t lowest, uint8_t highest)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	for (auto & [region,view] : region_view_map) {
 		view->apply_note_range (lowest, highest);
 	}
 }
 
-Pianoroll::AutomationLane::AutomationLane (std::string const & txt, ArdourCanvas::Item* parent, uint32_t nth)
+Pianoroll::AutomationLane::AutomationLane (Evoral::Parameter const & param, Pianoroll const & pr, ArdourCanvas::Item* parent, uint32_t nth)
 	: group (new ArdourCanvas::Rectangle (parent))
-	, label (new ArdourCanvas::Text (parent->canvas()->root()))
+	, label_group (new ArdourCanvas::Container (parent->canvas()->root()))
+	, label (new ArdourCanvas::Text (label_group))
+	, label_separator (new ArdourCanvas::Line (label_group))
+	, close_x (new ArdourCanvas::Icon (label_group, ArdourWidgets::ArdourIcon::CloseCross))
+	, clear_button ((param.type() == MidiVelocityAutomation) ? nullptr : new ArdourCanvas::Button (label_group, _("Clear"), UIConfiguration::instance().get_SmallFont()))
 {
-	if (nth % 2 != 0) {
-		group->set_fill_color (UIConfiguration::instance().color ("midi automation track fill"));
-	} else {
-		Gtkmm2ext::HSV hsv (UIConfiguration::instance().color ("midi automation track fill"));
-		hsv = hsv.lighter (0.05);
-		group->set_fill_color (hsv.color());
-	}
-	group->set_outline (false);
-	CANVAS_DEBUG_NAME (group, std::string ("pr auto group for ") + txt);
+	group->set_outline_what(ArdourCanvas::Rectangle::TOP);
+	group->set_outline_color(UIConfiguration::instance().color ("track separator"));
+	CANVAS_DEBUG_NAME (group, std::string ("pr auto group for ") + pr.parameter_name (param));
 
-	label->set (txt);
+	label->set (pr.parameter_name (param));
 	label->set_color (UIConfiguration::instance().color (X_("gtk_foreground")));
 	label->set_font_description (UIConfiguration::instance().get_SmallFont());
+
+	double scale = UIConfiguration::instance().get_ui_scale();
+	int spacing = 4 * scale;
+	int close_x_size = label->height();
+
+	label->set_position (ArdourCanvas::Duple (spacing * 2 + close_x_size, spacing));
+	label_separator->set_outline_color(UIConfiguration::instance().color ("track separator"));
+	label_separator->set (ArdourCanvas::Duple (0., 0.), ArdourCanvas::Duple (pr.prh->x1(), 0.));
+
+	close_x->set (ArdourCanvas::Rect (spacing, spacing, spacing + close_x_size, spacing + close_x_size));
+	close_x->set_outline_color (UIConfiguration::instance().color (X_("gtk_foreground")));
+
+	int label_width = pr.prh->get().width() - spacing * 3 - close_x_size;
+
+	if (clear_button) {
+		clear_button->text()->set_color (UIConfiguration::instance().color (X_("gtk_foreground")));
+		clear_button->set_highlight (true);
+		clear_button->set_padding (2 * scale);
+		clear_button->set_position (ArdourCanvas::Duple (pr.prh->get().width() - (clear_button->size().x + spacing), spacing));
+		label_width -= spacing + clear_button->size().x;
+	}
+
+	label->clamp_width (label_width);
 }
 
 Pianoroll::AutomationLane::~AutomationLane ()
 {
 	delete group;
-	delete label;
+	delete label_group;
 }
+
+void
+Pianoroll::AutomationLane::deduce_color (uint32_t nth)
+{
+	if (nth % 2 != 0) {
+		group->set_fill_color (UIConfiguration::instance().color_mod ("midi automation track fill", "automation track fill"));
+	} else {
+		Gtkmm2ext::HSV hsv (UIConfiguration::instance().color ("midi automation track fill"));
+		hsv = hsv.lighter (0.1);
+		hsv = Gtkmm2ext::change_alpha (hsv, UIConfiguration::instance().modifier ("automation track fill").a());
+		group->set_fill_color (hsv.color());
+	}
+}
+
 
 std::string
 Pianoroll::parameter_name (Evoral::Parameter const & param) const
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	std::string str = midi_track()->get_parameter_name (param);
 	auto res = controller_name_map.find (str);
 
@@ -1920,15 +2206,58 @@ Pianoroll::parameter_name (Evoral::Parameter const & param) const
 	return str;
 }
 
+bool
+Pianoroll::automation_clear_event (GdkEvent* ev, Evoral::Parameter param)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	switch (ev->type) {
+	case GDK_BUTTON_PRESS:
+		return true;
+	case GDK_BUTTON_RELEASE:
+		clear_automation_lane (param);
+		return true;
+	default:
+		break;
+	}
+	return true;
+}
+
+bool
+Pianoroll::automation_close_event (GdkEvent* ev, Evoral::Parameter param)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	switch (ev->type) {
+	case GDK_BUTTON_PRESS:
+		return true;
+	case GDK_BUTTON_RELEASE:
+		remove_automation_lane (param);
+		return true;
+	default:
+		break;
+	}
+	return false;
+}
+
 void
 Pianoroll::add_automation_lane (Evoral::Parameter const & param)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	if (automation_lanes.find (param) != automation_lanes.end()) {
 		return;
 	}
 
-	AutomationLane* lane = new AutomationLane (parameter_name (param), data_group, automation_lanes.size());;
+	/* make sure the lane"s content will be laid out according to the scroomer size */
+	prh->set_force_show_scroomer(true);
+
+	AutomationLane* lane = new AutomationLane (param, *this, data_group, automation_lanes.size());;
 	lane->group->Event.connect ([this,param](GdkEvent* event) { return automation_group_event (event, param); });
+	lane->close_x->Event.connect ([this,param](GdkEvent* event) { return automation_close_event (event, param); });
+	if (lane->clear_button) {
+		lane->clear_button->Event.connect ([this,param](GdkEvent* event) { return automation_clear_event (event, param); });
+	}
 
 	if (_active_view) {
 		lane->group->set_data ("linemerger", _active_view);
@@ -1942,12 +2271,21 @@ Pianoroll::add_automation_lane (Evoral::Parameter const & param)
 		view->add_automation_lane (param, *lane);
 	}
 
+	/* recolor lane backgrounds, since ordering may have changed */
+
+	uint32_t n = 0;
+	for (auto & [param,lane] : automation_lanes) {
+		lane->deduce_color (n++);
+	}
+
 	instant_save ();
 }
 
 void
 Pianoroll::remove_automation_lane (Evoral::Parameter const & param)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	auto existing = automation_lanes.find (param);
 
 	if (existing == automation_lanes.end()) {
@@ -1965,12 +2303,43 @@ Pianoroll::remove_automation_lane (Evoral::Parameter const & param)
 
 	delete lane;
 
+	/* recolor lane backgrounds, since ordering has changed */
+
+	uint32_t n = 0;
+	for (auto & [param,lane] : automation_lanes) {
+		lane->deduce_color (n++);
+	}
+
 	instant_save ();
+}
+
+void
+Pianoroll::clear_automation_lane (Evoral::Parameter const & param)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	auto res = automation_lanes.find (param);
+	if (res == automation_lanes.end()) {
+		return;
+	}
+
+	if (_editing_policy == ActiveView) {
+
+		_active_view->clear_automation_lane (param);
+
+	} else if (_editing_policy == AllViews) {
+
+		for (auto & [region,view] : region_view_map) {
+			view->clear_automation_lane (param);
+		}
+	}
 }
 
 bool
 Pianoroll::automation_group_event (GdkEvent* event, Evoral::Parameter param)
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	switch (event->type) {
 	case GDK_ENTER_NOTIFY:
 		for (auto & [region,view] : region_view_map) {
@@ -1980,7 +2349,7 @@ Pianoroll::automation_group_event (GdkEvent* event, Evoral::Parameter param)
 	case GDK_LEAVE_NOTIFY:
 		if (event->crossing.detail != GDK_NOTIFY_INFERIOR) {
 			for (auto & [region,view] : region_view_map) {
-				view->set_active_automation (param);
+				view->set_active_automation (NullAutomation);
 			}
 		}
 		break;
@@ -2044,8 +2413,15 @@ Pianoroll::point_selection_changed ()
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
-	if (_active_view) {
+	if (_editing_policy == ActiveView && _active_view) {
+
 		_active_view->point_selection_changed ();
+
+	} else if (_editing_policy == AllViews) {
+
+		for (auto & [region,view] : region_view_map) {
+			view->point_selection_changed ();
+		}
 	}
 }
 
@@ -2077,8 +2453,8 @@ Pianoroll::keyboard_paste ()
 
 	EC_LOCAL_TEMPO_SCOPE;
 
-	timepos_t where (get_preferred_edit_position (Editing::EDIT_IGNORE_NONE, false, false));
-	timepos_t absolute_where = _region->region_beats_to_absolute_time (where.beats());
+	timepos_t source_where (get_preferred_edit_position (Editing::EDIT_IGNORE_NONE, false, false));
+	timepos_t absolute_where (_region->source_beats_to_absolute_beats (source_where.beats()));
 
 	PasteContext pc (0, 1, ItemCounts(), true);
 	begin_reversible_command (string_compose (_("paste %1"), X_("MIDI")));
@@ -2162,72 +2538,48 @@ Pianoroll::select_all_within (Temporal::timepos_t const & start, Temporal::timep
 
 	std::list<Selectable*> found;
 
-	AutomationLane* lane (nullptr);
-	Evoral::Parameter param (NullAutomation);
-	ArdourCanvas::Duple d (0., y0);
+	ArdourCanvas::Rect select_rect (0., y0, 0, y1);
 
-	for (auto & [p,l] : automation_lanes) {
-		ArdourCanvas::Rect r (l->group->get().translate (l->group->position()));
-		if (r.contains (d)) {
-			lane = l;
-			param = p;
-			break;
+	for (auto & [param,lane] : automation_lanes) {
+
+		if (param.type() == MidiVelocityAutomation || param.type() == NullAutomation) {
+			continue;
+		}
+
+		ArdourCanvas::Rect lane_rect (lane->group->get().translate (lane->group->position()));
+
+		if (lane_rect.intersection (select_rect)) {
+
+			/* translate y0 and y1 to use the top of the automation area as the * origin */
+			double automation_origin = lane->group->position().y;
+
+			double topfrac = 1.0 - ((y0 - automation_origin) / lane->height());
+			double botfrac = 1.0 - ((y1 - automation_origin) / lane->height());
+
+			/* clamping merely for aesthetic, it is not really needed here */
+			if (topfrac > 1.0) topfrac = 1.0;
+			if (botfrac < 0.0) botfrac = 0.0;
+
+			if (_editing_policy == ActiveView) {
+				_active_view->get_selectables (param, start, end, botfrac, topfrac, found);
+			} else if (_editing_policy == AllViews) {
+				for (auto & [region,view] : region_view_map) {
+					view->get_selectables (param, start, end, botfrac, topfrac, found);
+				}
+			}
+
 		}
 	}
 
-	if (param.type() == NullAutomation) {
-		return;
-	}
-
-	double topfrac;
-	double botfrac;
-
-	/* translate y0 and y1 to use the top of the automation area as the * origin */
-
-	double automation_origin = lane->group->position().y;
-
-	y0 -= automation_origin;
-	y1 -= automation_origin;
-
-	if (y0 < 0. && lane->height() <= y1) {
-
-		/* _y_position is below top, mybot is above bot, so we're fully
-		   covered vertically.
-		*/
-
-		topfrac = 1.0;
-		botfrac = 0.0;
-
-	} else {
-
-		/* top and bot are within _y_position .. mybot */
-
-		topfrac = 1.0 - (y0 / lane->height());
-		botfrac = 1.0 - (y1 / lane->height());
-
-	}
-
-	if (_editing_policy == ActiveView) {
-
-		_active_view->get_selectables (param, start, end, botfrac, topfrac, found);
-
-	} else if (_editing_policy == AllViews) {
-
-		for (auto & [region,view] : region_view_map) {
-			view->get_selectables (param, start, end, botfrac, topfrac, found);
-		}
-	}
-
-	if (found.empty()) {
+	if (found.empty() && op == SelectionSet) {
 		if (_editing_policy == ActiveView) {
 			_active_view->clear_selection ();
+		} else if (_editing_policy == AllViews) {
+			for (auto & [region,view] : region_view_map) {
+				view->clear_selection ();
+			}
 		}
-
-	} else if (_editing_policy == AllViews) {
-
-		for (auto & [region,view] : region_view_map) {
-			view->clear_selection ();
-		}
+		return;
 	}
 
 	if (preserve_if_selected && op != SelectionToggle) {
@@ -2245,20 +2597,171 @@ Pianoroll::select_all_within (Temporal::timepos_t const & start, Temporal::timep
 	case SelectionAdd:
 		begin_reversible_selection_op (X_("add select all within"));
 		selection->add (found);
+		commit_reversible_selection_op ();
 		break;
 	case SelectionToggle:
 		begin_reversible_selection_op (X_("toggle select all within"));
 		selection->toggle (found);
+		commit_reversible_selection_op ();
 		break;
 	case SelectionSet:
 		begin_reversible_selection_op (X_("select all within"));
 		selection->set (found);
+		commit_reversible_selection_op ();
 		break;
 	default:
 		return;
 	}
 
-	commit_reversible_selection_op ();
+	point_selection_changed ();
+}
+
+bool
+Pianoroll::set_selected_control_point_from_click (bool press, SelectionOperation op)
+{
+	if (!clicked_control_point) {
+		return false;
+	}
+
+	bool ret = false;
+
+	switch (op) {
+	case SelectionSet:
+		if (!selection->selected (clicked_control_point)) {
+			selection->set (clicked_control_point);
+			ret = true;
+		} else {
+			/* clicked on an already selected point */
+			if (press) {
+				break;
+			} else {
+				if (selection->points.size() > 1) {
+					selection->set (clicked_control_point);
+					ret = true;
+				}
+			}
+		}
+		break;
+
+	case SelectionAdd:
+		if (press) {
+			selection->add (clicked_control_point);
+			ret = true;
+		}
+		break;
+	case SelectionToggle:
+
+		/* This is a bit of a hack; if we Primary-Click-Drag a control
+		   point (for push drag) we want the point we clicked on to be
+		   selected, otherwise we end up confusingly dragging an
+		   unselected point.  So here we ensure that the point is selected
+		   after the press, and if we subsequently get a release (meaning no
+		   drag occurred) we set things up so that the toggle has happened.
+		*/
+		if (press && !selection->selected (clicked_control_point)) {
+			/* This is the button press, and the control point is not selected; make it so,
+			   in case this press leads to a drag.  Also note that having done this, we don't
+			   need to toggle again on release.
+			*/
+			selection->toggle (clicked_control_point);
+			_control_point_toggled_on_press = true;
+			ret = true;
+		} else if (!press && !_control_point_toggled_on_press) {
+			/* This is the release, and the point wasn't toggled on the press, so do it now */
+			selection->toggle (clicked_control_point);
+			ret = true;
+		} else {
+			/* Reset our flag */
+			_control_point_toggled_on_press = false;
+		}
+		break;
+	case SelectionExtend:
+		/* XXX */
+		break;
+	default:
+		break;
+	}
+
+	return ret;
+}
+
+void
+Pianoroll::button_selection (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
+{
+	/* see Editor::button_selection in editor_mouse.cc */
+
+	EC_LOCAL_TEMPO_SCOPE;
+
+	auto eff_mouse_mode = effective_mouse_mode ();
+
+	if (event->type == GDK_BUTTON_PRESS || event->type == GDK_BUTTON_RELEASE) {
+
+		if ((event->button.state & Keyboard::RelevantModifierKeyMask) && event->button.button != 1) {
+
+			/* almost no selection action on modified button-2 or button-3 events */
+
+			if ((item_type != RegionItem && event->button.button != 2)
+			    /* for selection of control points prior to delete (shift-right click) */
+			    && !(item_type == ControlPointItem && event->button.button == 3 && event->type == GDK_BUTTON_PRESS)) {
+				return;
+			}
+		}
+	}
+
+	SelectionOperation op = ArdourKeyboard::selection_type (event->button.state);
+	bool press = (event->type == GDK_BUTTON_PRESS);
+
+	if (press) {
+		_mouse_changed_selection = false;
+	}
+
+	switch (item_type) {
+		case ControlPointItem:
+			midi_action(&PianorollMidiView::clear_note_selection);
+			if (event->button.button != 3) {
+				_mouse_changed_selection |= set_selected_control_point_from_click (press, op);
+			} else {
+				_mouse_changed_selection |= set_selected_control_point_from_click (press, SelectionSet);
+			}
+			break;
+		case EditorAutomationLineItem:
+			if (eff_mouse_mode != Editing::MouseDraw) {
+				select_automation_line (&event->button, item, op);
+			}
+			break;
+		case VelocityItem:
+			[[fallthrough]];
+		case NoteItem:
+			if (press && event->button.button == 3) {
+				NoteBase* cnote = reinterpret_cast<NoteBase*> (item->get_data ("notebase"));
+				assert (cnote);
+				if (cnote->midi_view().selection_size() == 0 || !cnote->selected()) {
+					selection->clear_points();
+					cnote->midi_view().unique_select (cnote);
+					/* we won't get the release, so store the selection change now */
+					begin_reversible_selection_op (X_("Button 3 Note Selection"));
+					commit_reversible_selection_op ();
+				}
+			}
+			break;
+		case StreamItem:
+			[[fallthrough]];
+		case AutomationTrackItem:
+			[[fallthrough]];
+		case VelocityBaseItem:
+			if (press && eff_mouse_mode == Editing::MouseContent && op == SelectionSet) {
+				midi_action(&PianorollMidiView::clear_selection);
+			}
+			break;
+		default:
+			break;
+	}
+
+	if ((!press) && _mouse_changed_selection) {
+		begin_reversible_selection_op (X_("Button Selection"));
+		commit_reversible_selection_op ();
+		_mouse_changed_selection = false;
+	}
 }
 
 void
@@ -2270,7 +2773,8 @@ Pianoroll::set_session (ARDOUR::Session* s)
 
 	if (with_transport_controls) {
 		if (_session) {
-			_session->TransportStateChange.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&Pianoroll::map_transport_state, this), gui_context());
+			_session->TransportStateChange.connect (_session_connections, invalidator (*this), std::bind (&Pianoroll::map_transport_state, this), gui_context());
+			_session->Located.connect (_session_connections, invalidator (*this), std::bind (&Pianoroll::session_located, this), gui_context());
 		} else {
 			_session_connections.drop_connections();
 		}
@@ -2279,7 +2783,7 @@ Pianoroll::set_session (ARDOUR::Session* s)
 	}
 
 	if (_session) {
-		zoom_to_show (max_zoom_extent());
+		zoom_to_show (get_context_extent());
 	}
 }
 
@@ -2333,6 +2837,24 @@ Pianoroll::map_transport_state ()
 	}
 }
 
+void
+Pianoroll::session_located ()
+{
+	/* find out the beat time represented by pos in the global map,
+	 * convert back to sample position with the local map
+	 */
+
+	if (!_session) {
+		return;
+	}
+
+	position_playhead_cursor (_session->audible_sample());
+
+	if (_session && follow_playhead() && !_scroll_drag) {
+		reset_x_origin_to_follow_playhead ();
+	}
+}
+
 bool
 Pianoroll::allow_trim_cursors () const
 {
@@ -2360,6 +2882,10 @@ Pianoroll::instrument_info () const
 	EC_LOCAL_TEMPO_SCOPE;
 
 	if (!_active_view || !_active_view->midi_track()) {
+		/* use CueEditor::_track instead */
+		if (_track) {
+			return &std::dynamic_pointer_cast<MidiTrack> (_track)->instrument_info();
+		}
 		return nullptr;
 	}
 
@@ -2492,31 +3018,13 @@ Pianoroll::manage_possible_header (Gtk::Allocation& alloc)
 }
 
 void
-Pianoroll::show_count_in (std::string const & str)
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-	if (_active_view) {
-		_active_view->set_overlay_text (str);
-	}
-}
-
-void
-Pianoroll::hide_count_in ()
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-	if (_active_view) {
-		_active_view->hide_overlay_text ();
-	}
-}
-
-void
 Pianoroll::set_from_rsu (RegionUISettings& region_ui_settings)
 {
 	assert (_active_view);
 
 	note_mode_actions[region_ui_settings.note_mode]->set_active (true);
+	set_inspector_visibility (region_ui_settings.inspector_visible);
+
 	CueEditor::set_from_rsu (region_ui_settings);
 
 	if (region_view_map.size() > 1) {
@@ -2588,6 +3096,7 @@ Pianoroll::instant_save ()
 		rus.note_max = bg->highest_note();
 		rus.note_mode = note_mode ();
 		rus.color_mode = color_mode ();
+		rus.inspector_visible = inspector_scroller ? bool (inspector_scroller->get_parent ()) : false;
 
 		XMLNode* as (view->automation_state());
 		if (as) {
@@ -2623,42 +3132,38 @@ Pianoroll::source_to_timeline (timepos_t const & source_pos) const
 }
 
 Gtk::Menu*
-Pianoroll::get_single_region_context_menu ()
+Pianoroll::build_automation_menu ()
 {
 	using namespace Gtk;
 	using namespace Menu_Helpers;
 
-	Menu* m = new Menu;
-	MenuList& items (m->items());
+	if (!_track) {
+		return nullptr;
+	}
 
-	items.push_back (MenuElem (_("Quantize..."), sigc::mem_fun (*this, &EditingContext::quantize_region)));
-	items.push_back (MenuElem (_("Legatize"), sigc::bind(sigc::mem_fun (*this, &EditingContext::legatize_region), false)));
-	items.push_back (MenuElem (_("Transform..."), sigc::mem_fun (*this, &EditingContext::transform_region)));
-	items.push_back (MenuElem (_("Remove Overlap"), sigc::bind(sigc::mem_fun (*this, &EditingContext::legatize_region), true)));
-	// items.push_back (MenuElem (_("Insert Patch Change..."), sigc::bind (sigc::mem_fun (*this, &EditingContext::insert_patch_change), false)));
-	// items.push_back (MenuElem (_("Insert Patch Change..."), sigc::bind (sigc::mem_fun (*this, &EditingContext::insert_patch_change), true)));
+	Menu* automation_menu = new Menu;
+	int mask = (1 << _visible_channel);
+	std::vector<Evoral::Parameter> params {
+		MidiVelocityAutomation,
+		MidiPitchBenderAutomation,
+		MidiChannelPressureAutomation,
+		MidiNotePressureAutomation };
 
-	if (_track) {
-		Evoral::Parameter p (MidiVelocityAutomation);;
-		Menu* automation_menu = new Menu;
-		int mask = (1 << _visible_channel);
-
-		automation_menu->items().push_back (CheckMenuElem (_("Velocity"), [this]() { toggle_automation (MidiVelocityAutomation); }));
-
+	for (auto p : params) {
+		automation_menu->items().push_back (CheckMenuElem (parameter_name(p), [this,p]() { toggle_automation (p); }));
 		if (automation_lanes.find (p) != automation_lanes.end()) {
 			Gtk::CheckMenuItem* cmi = static_cast<Gtk::CheckMenuItem*> (&automation_menu->items().back());
 			PBD::Unwinder<bool> uw (no_toggle, true);
 			cmi->set_active();
 		}
-
-		build_controller_menu (*automation_menu, _track->instrument_info(), mask,
-		                       sigc::mem_fun (*this, &Pianoroll::add_single_controller_item),
-		                       sigc::mem_fun (*this, &Pianoroll::add_multi_controller_item),
-		                       20);
-		items.push_back (MenuElem (_("Automation"), *automation_menu));
 	}
 
-	return m;
+	build_controller_menu (*automation_menu, _track->instrument_info(), mask,
+	                       sigc::mem_fun (*this, &Pianoroll::add_single_controller_item),
+	                       sigc::mem_fun (*this, &Pianoroll::add_multi_controller_item),
+	                       20);
+
+	return automation_menu;
 }
 
 EditingContext::MidiViews
@@ -2683,7 +3188,7 @@ Pianoroll::midiviews_from_region_selection (RegionSelection const &) const
 }
 
 void
-Pianoroll::midi_view_selection_changed ()
+Pianoroll::our_midi_view_selection_changed ()
 {
 	if (!_active_view) {
 		midi_inspector->chord_box->show_chord ("");
@@ -2705,16 +3210,19 @@ Pianoroll::midi_view_selection_changed ()
 	std::sort (pitches.begin(), pitches.end());
 	std::string name = midi_inspector->chord_box->identify_chord (pitches);
 	midi_inspector->chord_box->show_chord (name);
+
+	/* ensure control points vs note exclusivity */
+	midi_action(&PianorollMidiView::clear_point_selection);
 }
 
 bool
-Pianoroll::get_midi_chord (int root_pitch, std::vector<int>& pitches) const
+Pianoroll::get_midi_chord (int root_pitch, std::vector<int>& pitches, bool& arpeggiate) const
 {
 	if (!_active_view) {
 		return false;
 	}
 
-	return midi_inspector->chord_box->get_midi_chord (root_pitch, pitches);
+	return midi_inspector->chord_box->get_midi_chord (root_pitch, pitches, arpeggiate);
 }
 
 /*----*/

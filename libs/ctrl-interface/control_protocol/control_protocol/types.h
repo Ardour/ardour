@@ -16,23 +16,79 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
-#ifndef __ardour_control_protocol_types_h__
-#define __ardour_control_protocol_types_h__
+#pragma once
 
+#include <string>
 #include <memory>
 #include <vector>
 
+#include "pbd/stateful.h"
+
+#include "control_protocol/visibility.h"
+
+class XMLNode;
+
 namespace ARDOUR {
-	class Route;
-	class Stripable;
 
-	typedef std::vector<std::weak_ptr<ARDOUR::Route> >    RouteNotificationList;
-	typedef std::shared_ptr<RouteNotificationList>        RouteNotificationListPtr;
-	typedef std::vector<std::shared_ptr<ARDOUR::Route> >  StrongRouteNotificationList;
+class Route;
+class Stripable;
+class ControlProtocolInfo;
+class ControlProtocolManager;
 
-	typedef std::vector<std::weak_ptr<ARDOUR::Stripable> >    StripableNotificationList;
-	typedef std::shared_ptr<StripableNotificationList>        StripableNotificationListPtr;
-	typedef std::vector<std::shared_ptr<ARDOUR::Stripable> >  StrongStripableNotificationList;
-}
+class LIBCONTROLCP_API CPDeviceIdentifier
+{
+  public:
 
-#endif /* __ardour_control_protocol_types_h__ */
+  CPDeviceIdentifier (std::string const & p, std::string const & m, std::string const & d)
+  : protocol_name (p)
+  , manufacturer (m)
+  , device_name (d)
+  {}
+  CPDeviceIdentifier (XMLNode const &);
+
+  virtual ~CPDeviceIdentifier() {}
+
+  std::string protocol_name;
+  std::string manufacturer;
+  std::string device_name;
+
+  bool operator< (CPDeviceIdentifier const & other) const {
+	  if (protocol_name < other.protocol_name) {
+		  return true;
+	  } else if (protocol_name > other.protocol_name) {
+		  return false;
+	  } else if (manufacturer < other.manufacturer) {
+		  return true;
+	  } else if (manufacturer > other.manufacturer) {
+		  return false;
+	  } else if (device_name < other.device_name) {
+		  return true;
+	  }
+	  return false;
+  }
+  bool operator== (CPDeviceIdentifier const & other) const { return protocol_name == other.protocol_name && manufacturer == other.manufacturer && device_name == other.device_name; }
+  bool operator!= (CPDeviceIdentifier const & other) const { return protocol_name != other.protocol_name && manufacturer != other.manufacturer && device_name != other.device_name; }
+
+  std::string to_string() const;
+
+  XMLNode& get_state () const;
+  int set_state (XMLNode const &, int);
+};
+
+enum CPRequestedStatus {
+	Unrequested,
+	RequestedOff,
+	RequestedOn,
+};
+
+typedef std::vector<std::weak_ptr<ARDOUR::Route> >    RouteNotificationList;
+typedef std::shared_ptr<RouteNotificationList>        RouteNotificationListPtr;
+typedef std::vector<std::shared_ptr<ARDOUR::Route> >  StrongRouteNotificationList;
+
+typedef std::vector<std::weak_ptr<ARDOUR::Stripable> >    StripableNotificationList;
+typedef std::shared_ptr<StripableNotificationList>        StripableNotificationListPtr;
+typedef std::vector<std::shared_ptr<ARDOUR::Stripable> >  StrongStripableNotificationList;
+
+} /* namespace */
+
+std::ostream & operator<< (std::ostream & o, ARDOUR::CPDeviceIdentifier const &);

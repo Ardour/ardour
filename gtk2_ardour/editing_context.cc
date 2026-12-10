@@ -25,6 +25,7 @@
 #include "ardour/legatize.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_source.h"
+#include "ardour/midi_track.h"
 #include "ardour/rc_configuration.h"
 #include "ardour/transpose.h"
 #include "ardour/quantize.h"
@@ -38,6 +39,7 @@
 #include "ardour_ui.h"
 #include "automation_line.h"
 #include "control_point.h"
+#include "control_point_dialog.h"
 #include "edit_note_dialog.h"
 #include "editing_context.h"
 #include "editing_convert.h"
@@ -48,12 +50,14 @@
 #include "keyboard.h"
 #include "midi_region_view.h"
 #include "note_base.h"
+#include "pianoroll_window.h"
 #include "quantize_dialog.h"
 #include "rc_option_editor.h"
 #include "selection.h"
 #include "selection_memento.h"
 #include "transform_dialog.h"
 #include "transpose_dialog.h"
+#include "utils.h"
 #include "verbose_cursor.h"
 
 #include "pbd/i18n.h"
@@ -136,8 +140,17 @@ static const gchar *_zoom_focus_strings[] = {
 	0
 };
 
-std::vector<std::string> EditingContext::_triad_name_list ({ _("maj"), _("min"), _("sus4"), _("sus2"), _("dim"), _("aug")});
-std::vector<std::string> EditingContext::_tetrad_name_list ({ _("maj7"), _("dom7"), _("min7"), _("min6"), _("min7b5"), _("dim7"), _("sus2/7"), _("sus4/7"), _("full dim"), _("maj7#5")});
+/* These are used in comparisons with text loaded from a file, and are thus not
+ * yet translatable.
+ */
+
+std::vector<std::string> EditingContext::_chord_name_list ({
+		X_("maj"), X_("min"), X_("sus4"), X_("sus2"), X_("dim"), X_("aug"),
+		X_("maj7"), X_("7"), X_("min7"), X_("min6"), X_("min7b5"), X_("dim7"), X_("sus2/7"), X_("sus4/7"), X_("maj7#5"),
+		X_("dom9"), X_("9"), X_("min9"), X_("add9"), X_("min/9"), X_("maj6"), X_("min6"), X_("maj6/9"), X_("sus2/7"), X_("sus4/7"), X_("gtr5maj"), X_("gtr5min"),
+	});
+
+PBD::Signal<void()> EditingContext::ChordsChanged;
 
 EditingContext::EditingContext (std::string const & name)
 	: rubberband_rect (0)
@@ -172,8 +185,10 @@ EditingContext::EditingContext (std::string const & name)
 	, horizontal_adjustment (0.0, 0.0, 1e16)
 	, own_bindings (nullptr)
 	, visual_change_queued (false)
-	, autoscroll_horizontal_allowed (false)
-	, autoscroll_vertical_allowed (false)
+	, autoscroll_horizontal_allowed (true)
+	, autoscroll_vertical_allowed (true)
+	, autoscroll_horizontal_active (false)
+	, autoscroll_vertical_active (false)
 	, autoscroll_cnt (0)
 	, _mouse_changed_selection (false)
 	, entered_marker (nullptr)
@@ -187,6 +202,7 @@ EditingContext::EditingContext (std::string const & name)
 	, minsec_nmarks (0)
 	, temporary_zoom_focus_change (false)
 	, _dragging_playhead (false)
+	, pianoroll_window (nullptr)
 {
 	using namespace Gtk::Menu_Helpers;
 
@@ -265,6 +281,7 @@ EditingContext::EditingContext (std::string const & name)
 	note_mode_button.set_active_color (UIConfiguration::instance().color ("alert:yellow"));
 
 	selection->PointsChanged.connect (sigc::mem_fun(*this, &EditingContext::point_selection_changed));
+	region_selection_changed_connection = selection->RegionsChanged.connect (sigc::mem_fun(*this, &EditingContext::region_selection_changed));
 
 	for (int i = 0; i < 16; i++) {
 		char buf[4];
@@ -318,6 +335,8 @@ EditingContext::~EditingContext()
 	if (chord_actions) {
 		ActionManager::drop_action_group (chord_actions);
 	}
+
+	delete pianoroll_window;
 }
 
 void
@@ -349,6 +368,8 @@ EditingContext::set_session (ARDOUR::Session* s)
 
 	SessionHandlePtr::set_session (s);
 	disable_automation_bindings ();
+	delete pianoroll_window;
+	pianoroll_window = nullptr;
 }
 
 void
@@ -596,10 +617,10 @@ EditingContext::register_midi_actions (Bindings* midi_bindings, std::string cons
 
 	/* two versions to allow same action for Delete and Backspace */
 
-	ActionManager::register_action (_midi_actions, X_("clear-selection"), _("Clear Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiRegionView::clear_note_selection));
-	ActionManager::register_action (_midi_actions, X_("invert-selection"), _("Invert Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiRegionView::invert_selection));
-	ActionManager::register_action (_midi_actions, X_("extend-selection"), _("Extend Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiRegionView::extend_selection));
-	ActionManager::register_action (_midi_actions, X_("duplicate-selection"), _("Duplicate Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiRegionView::duplicate_selection));
+	ActionManager::register_action (_midi_actions, X_("clear-selection"), _("Clear Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiView::clear_selection));
+	ActionManager::register_action (_midi_actions, X_("invert-selection"), _("Invert Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiView::invert_selection));
+	ActionManager::register_action (_midi_actions, X_("extend-selection"), _("Extend Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiView::extend_selection));
+	ActionManager::register_action (_midi_actions, X_("duplicate-selection"), _("Duplicate Note Selection"), sigc::bind (sigc::mem_fun (*this, &EditingContext::midi_action), &MidiView::duplicate_selection));
 
 	/* Intervals */
 
@@ -759,25 +780,16 @@ EditingContext::register_midi_actions (Bindings* midi_bindings, std::string cons
 	chord_actions = ActionManager::create_action_group (midi_bindings, prefix + X_("Chords"));
 	RadioAction::Group draw_chord_group;
 
-	draw_triad_actions.resize (10);
-	draw_tetrad_actions.resize (10);
+	draw_chord_actions.resize (30);
 
-	_no_chord_action = ActionManager::register_radio_action (chord_actions, draw_chord_group, X_("no-draw-chord"), _("No Chord"), sigc::bind (sigc::mem_fun (*this, &EditingContext::draw_triad_chosen), -1));
+	_no_chord_action = ActionManager::register_radio_action (chord_actions, draw_chord_group, X_("no-draw-chord"), _("No Chord"), sigc::bind (sigc::mem_fun (*this, &EditingContext::draw_chord_chosen), -1));
 
-	for (int n = 0; n < 10; ++n) {
+	for (int n = 0; n < 30; ++n) {
 		char action_name[64];
 		char action_desc[64];
-		snprintf (action_name, sizeof (action_name), X_("draw-triad-%d"), n);
-		snprintf (action_desc, sizeof (action_desc), X_("Draw Triad #%d"), n + 1);
-		draw_triad_actions[n] = ActionManager::register_radio_action (chord_actions, draw_chord_group, action_name, action_desc,  sigc::bind (sigc::mem_fun (*this, &EditingContext::draw_triad_chosen), n));
-	}
-
-	for (int n = 0; n < 10; ++n) {
-		char action_name[64];
-		char action_desc[64];
-		snprintf (action_name, sizeof (action_name), X_("draw-tetrad-%d"), n);
-		snprintf (action_desc, sizeof (action_desc), X_("Draw Triad #%d"), n + 1);
-		draw_tetrad_actions[n] = ActionManager::register_radio_action (chord_actions, draw_chord_group, action_name, action_desc,  sigc::bind (sigc::mem_fun (*this, &EditingContext::draw_tetrad_chosen), n));
+		snprintf (action_name, sizeof (action_name), X_("draw-chord-%d"), n);
+		snprintf (action_desc, sizeof (action_desc), X_("Draw Chord #%d"), n + 1);
+		draw_chord_actions[n] = ActionManager::register_radio_action (chord_actions, draw_chord_group, action_name, action_desc,  sigc::bind (sigc::mem_fun (*this, &EditingContext::draw_chord_chosen), n));
 	}
 
 	ActionManager::set_sensitive (_midi_actions, false);
@@ -958,26 +970,27 @@ EditingContext::grid_type_chosen (GridType gt)
 }
 
 Glib::RefPtr<Gtk::RadioAction>
-EditingContext::draw_triad_action (int num)
+EditingContext::draw_chord_action (int num)
 {
-	if (num < (int) draw_triad_actions.size()) {
-		return draw_triad_actions[num];
+	if (num < (int) draw_chord_actions.size()) {
+		return draw_chord_actions[num];
 	}
-	return Glib::RefPtr<Gtk::RadioAction>();
-}
-
-Glib::RefPtr<Gtk::RadioAction>
-EditingContext::draw_tetrad_action (int num)
-{
-	if (num < (int) draw_tetrad_actions.size()) {
-		return draw_tetrad_actions[num];
-	}
-
 	return Glib::RefPtr<Gtk::RadioAction>();
 }
 
 void
-EditingContext::draw_triad_chosen (int num)
+EditingContext::change_chord_list (size_t n, std::string const & short_name)
+{
+	if (n >= _chord_name_list.size()) {
+		return;
+	}
+
+	_chord_name_list[n] = short_name;
+	ChordsChanged (); /* EMIT SIGNAL */
+}
+
+void
+EditingContext::draw_chord_chosen (int num)
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
@@ -993,49 +1006,17 @@ EditingContext::draw_triad_chosen (int num)
 
 	RefPtr<RadioAction> ract;
 
-	ract = draw_triad_actions[std::max (std::min (num, 9), 0)];
+	ract = draw_chord_actions[std::max (std::min (size_t (num), _chord_name_list.size()), size_t (0))];
 
 	if (!ract->get_active()) {
 		return;
 	}
 
-	if (num >= (int) _triad_name_list.size()) {
+	if (num >= (int) _chord_name_list.size()) {
 		return;
 	}
 
-	_draw_chord_name = _triad_name_list[num];
-
-	instant_save ();
-}
-
-void
-EditingContext::draw_tetrad_chosen (int num)
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-	if (num < 0) {
-		_draw_chord_name = std::string();
-		return;
-	}
-
-	/* this is driven by a toggle on a radio group, and so is invoked twice,
-	   once for the item that became inactive and once for the one that became
-	   active.
-	*/
-
-	RefPtr<RadioAction> ract;
-
-	ract = draw_tetrad_actions[std::max (std::min (num, 9), 0)];
-
-	if (!ract->get_active()) {
-		return;
-	}
-
-	if (num >= (int) _tetrad_name_list.size()) {
-		return;
-	}
-
-	_draw_chord_name = _tetrad_name_list[num];
+	_draw_chord_name = _chord_name_list[num];
 
 	instant_save ();
 }
@@ -1496,13 +1477,12 @@ EditingContext::time_domain () const
 
 	switch (grid_type()) {
 		case GridTypeNone:
-			/* fallthrough */
+			[[fallthrough]];
 		case GridTypeMinSec:
-			/* fallthrough */
+			[[fallthrough]];
 		case GridTypeCDFrame:
-			/* fallthrough */
+			[[fallthrough]];
 		case GridTypeTimecode:
-			/* fallthrough */
 			return Temporal::AudioTime;
 		default:
 			break;
@@ -1588,7 +1568,8 @@ EditingContext::follow_playhead() const
 		return false;
 	}
 
-	return follow_playhead_action->get_active ();
+	/* Prevent follow playhead during the drag to be nice to the user */
+	return follow_playhead_action->get_active () && !_drags->active ();
 }
 
 double
@@ -2113,8 +2094,14 @@ EditingContext::popup_note_context_menu (ArdourCanvas::Item* item, GdkEvent* eve
 	items.push_back(MenuElem(_("Transform..."), sigc::bind(sigc::mem_fun(*this, &EditingContext::transform_regions), mvs)));
 	items.push_back (SeparatorElem());
 	items.push_back(MenuElem(_("Strum Forward"), sigc::bind(sigc::mem_fun(*this, &EditingContext::strum_notes), mvs, true)));
+	if (sel_size < 2) {
+		items.back().set_sensitive (false);
+	}
 	items.push_back(MenuElem(_("Strum Backward"), sigc::bind(sigc::mem_fun(*this, &EditingContext::strum_notes), mvs, false)));
-
+	if (sel_size < 2) {
+		items.back().set_sensitive (false);
+	}
+	
 	_note_context_menu.popup (event->button.button, event->button.time);
 }
 
@@ -2202,6 +2189,11 @@ EditingContext::quantize_region ()
 void
 EditingContext::quantize_regions (const MidiViews& rs)
 {
+	/* Note that the semantics of this are different to
+	   MidiView::quantize_selected_regions(), since it acts on all
+	   (editable) notes in the MidiView.
+	*/
+
 	EC_LOCAL_TEMPO_SCOPE;
 
 	if (rs.empty()) {
@@ -2214,9 +2206,12 @@ EditingContext::quantize_regions (const MidiViews& rs)
 		return;
 	}
 
-	if (!quant->empty()) {
-		apply_midi_note_edit_op (*quant, rs);
+	if (quant->empty()) {
+		delete quant;
+		return;
 	}
+
+	apply_midi_note_edit_op_no_selection (*quant, rs);
 
 	delete quant;
 }
@@ -2273,6 +2268,29 @@ EditingContext::transform_regions (const MidiViews& rs)
 		Transform transform(td.get());
 		apply_midi_note_edit_op(transform, rs);
 	}
+}
+
+void
+EditingContext::add_semitone_interval (int semitones)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	MidiViews mvs (midiviews_from_region_selection (region_selection ()));
+
+	if (mvs.empty()) {
+		return;
+	}
+
+	if (mvs.size() == 1) {
+		mvs.front()->add_semitone_interval (semitones);
+		return;
+	}
+
+	begin_reversible_command (string_compose (_("Add note interval of %1 semitones"), semitones));
+	for (auto & mv : mvs) {
+		mv->add_semitone_interval (semitones, true);
+	}
+	commit_reversible_command ();
 }
 
 void
@@ -2342,6 +2360,58 @@ EditingContext::note_edit_done (int r, EditNoteDialog* d)
 	delete d;
 }
 
+void
+EditingContext::edit_control_point (ArdourCanvas::Item* item)
+{
+	ControlPoint* p = reinterpret_cast<ControlPoint *> (item->get_data ("control_point"));
+
+	if (p == 0) {
+		fatal << _("programming error: control point canvas item has no control point object pointer!") << endmsg;
+		abort(); /*NOTREACHED*/
+	}
+
+	std::vector<ControlPoint*> cps;
+
+	for (auto const& cp : selection->points) {
+		if (&cp->line() == &p->line ()) {
+			cps.push_back (cp);
+		}
+	}
+
+	assert (cps.size() > 0);
+
+	ControlPointDialog d (p, cps.size() > 1);
+
+	if (d.run () != RESPONSE_ACCEPT) {
+		return;
+	}
+
+	if (d.all_selected_points ()) {
+		p->line().modify_points_y (cps, d.get_y_fraction ());
+	} else {
+		cps.clear ();
+		cps.push_back (p);
+		p->line().modify_points_y (cps, d.get_y_fraction ());
+	}
+}
+
+void
+EditingContext::remove_control_point (ArdourCanvas::Item* item)
+{
+	if (!can_remove_control_point (item)) {
+		return;
+	}
+
+	ControlPoint* control_point;
+
+	if ((control_point = reinterpret_cast<ControlPoint *> (item->get_data ("control_point"))) == 0) {
+		fatal << _("programming error: control point canvas item has no control point object pointer!") << endmsg;
+		abort(); /*NOTREACHED*/
+	}
+
+	control_point->line().remove_point (*control_point);
+}
+
 PBD::Command*
 EditingContext::apply_midi_note_edit_op_to_region (MidiOperator& op, MidiView& mrv)
 {
@@ -2356,6 +2426,22 @@ EditingContext::apply_midi_note_edit_op_to_region (MidiOperator& op, MidiView& m
 
 	std::vector<Evoral::Sequence<Temporal::Beats>::Notes> v;
 	v.push_back (selected);
+
+	timepos_t pos = mrv.midi_region()->source_position();
+
+	return op (mrv.midi_region()->model(), pos.beats(), v);
+}
+
+PBD::Command*
+EditingContext::apply_midi_note_edit_op_to_region_no_selection (MidiOperator& op, MidiView& mrv)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	Evoral::Sequence<Temporal::Beats>::Notes all_notes;
+	mrv.notes_as_notelist (all_notes);
+
+	std::vector<Evoral::Sequence<Temporal::Beats>::Notes> v;
+	v.push_back (all_notes);
 
 	timepos_t pos = mrv.midi_region()->source_position();
 
@@ -2386,6 +2472,38 @@ EditingContext::apply_midi_note_edit_op (MidiOperator& op, const MidiViews& rs)
 	for (auto & mv : views) {
 
 		Command* cmd = apply_midi_note_edit_op_to_region (op, *mv);
+		if (cmd) {
+			if (!in_command) {
+				begin_reversible_command (op.name ());
+				in_command = true;
+			}
+			(*cmd)();
+			add_command (cmd);
+			}
+	}
+
+	if (in_command) {
+		commit_reversible_command ();
+		_session->set_dirty ();
+	}
+}
+
+void
+EditingContext::apply_midi_note_edit_op_no_selection (MidiOperator& op, const MidiViews& rs)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (rs.empty()) {
+		return;
+	}
+
+	bool in_command = false;
+
+	std::vector<MidiView*> views = filter_to_unique_midi_region_views (rs);
+
+	for (auto & mv : views) {
+
+		Command* cmd = apply_midi_note_edit_op_to_region_no_selection (op, *mv);
 		if (cmd) {
 			if (!in_command) {
 				begin_reversible_command (op.name ());
@@ -2937,13 +3055,28 @@ EditingContext::get_grid_music_divisions (Editing::GridType gt) const
 }
 
 Temporal::Beats
+EditingContext::get_draw_length_as_beats (bool& success, timepos_t const & position) const
+{
+	EC_LOCAL_TEMPO_SCOPE;
+	return get_a_grid_type_as_beats (draw_length() == DRAW_LEN_AUTO ? grid_type() : draw_length(), success, position);
+}
+
+Temporal::Beats
 EditingContext::get_grid_type_as_beats (bool& success, timepos_t const & position) const
+{
+	EC_LOCAL_TEMPO_SCOPE;
+	return get_a_grid_type_as_beats (grid_type(), success, position);
+
+}
+
+Temporal::Beats
+EditingContext::get_a_grid_type_as_beats (GridType gtype, bool& success, timepos_t const & position) const
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
 	success = true;
 
-	int32_t const divisions = get_grid_beat_divisions (grid_type());
+	int32_t const divisions = get_grid_beat_divisions (gtype);
 	/* Beat (+1), and Bar (-1) are handled below */
 	if (divisions > 1) {
 		/* grid divisions are divisions of a 1/4 note */
@@ -2952,7 +3085,7 @@ EditingContext::get_grid_type_as_beats (bool& success, timepos_t const & positio
 
 	TempoMap::SharedPtr tmap (TempoMap::use());
 
-	switch (grid_type()) {
+	switch (gtype) {
 	case GridTypeBar:
 		if (_session) {
 			const Meter& m = tmap->meter_at (position);
@@ -3017,23 +3150,6 @@ EditingContext::get_grid_type_as_beats (bool& success, timepos_t const & positio
 	return Temporal::Beats();
 }
 
-Temporal::Beats
-EditingContext::get_draw_length_as_beats (bool& success, timepos_t const & position) const
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-	success = true;
-	GridType grid_to_use = draw_length() == DRAW_LEN_AUTO ? grid_type() : draw_length();
-	int32_t const divisions = get_grid_beat_divisions (grid_to_use);
-
-	if (divisions != 0) {
-		return Temporal::Beats::ticks (Temporal::Beats::PPQN / divisions);
-	}
-
-	success = false;
-	return Temporal::Beats();
-}
-
 void
 EditingContext::select_automation_line (GdkEventButton* event, ArdourCanvas::Item* item, ARDOUR::SelectionOperation op)
 {
@@ -3048,7 +3164,7 @@ EditingContext::select_automation_line (GdkEventButton* event, ArdourCanvas::Ite
 	al->grab_item().canvas_to_item (mx, my);
 
 	uint32_t before, after;
-	samplecnt_t const  where = (samplecnt_t) floor (canvas_to_timeline (mx) * samples_per_pixel);
+	samplecnt_t const  where = pixel_to_sample (mx);
 
 	if (!al || !al->control_points_adjacent (where, before, after)) {
 		return;
@@ -3610,6 +3726,11 @@ EditingContext::load_shared_bindings ()
 	Bindings* a = Bindings::get_bindings (X_("Automation"));
 
 	if (need_shared_actions) {
+		/* This registers 3 different groups of actions (midi, common,
+		   automation), but with a null prefix name. We will use them to
+		   make copies below, using our editor_name() to define unique
+		   per-EditingContext actions.
+		*/
 		register_midi_actions (m, string());
 		register_common_actions (b, string());
 		register_automation_actions (a, string());
@@ -3738,49 +3859,49 @@ EditingContext::reset_x_origin_to_follow_playhead ()
 
 	samplepos_t const sample = _playhead_cursor->current_sample ();
 
-	if (sample < _leftmost_sample || sample > _leftmost_sample + current_page_samples()) {
+	if (sample > _leftmost_sample && sample <= _leftmost_sample + current_page_samples()) {
+		return;
+	}
 
-		if (_session->transport_speed() < 0) {
+	if (_session->transport_speed() < 0) {
 
-			if (sample > (current_page_samples() / 2)) {
-				center_screen (sample-(current_page_samples()/2));
-			} else {
-				center_screen (current_page_samples()/2);
-			}
-
+		if (sample > (current_page_samples() / 2)) {
+			center_screen (sample-(current_page_samples()/2));
 		} else {
-
-			samplepos_t l = 0;
-
-			if (sample < _leftmost_sample) {
-				/* moving left */
-				if (_session->transport_rolling()) {
-					/* rolling; end up with the playhead at the right of the page */
-					l = sample - current_page_samples ();
-				} else {
-					/* not rolling: end up with the playhead 1/4 of the way along the page */
-					l = sample - current_page_samples() / 4;
-				}
-			} else {
-				/* moving right */
-				if (_session->transport_rolling()) {
-					/* rolling: end up with the playhead on the left of the page */
-					l = sample;
-				} else {
-					/* not rolling: end up with the playhead 3/4 of the way along the page */
-					l = sample - 3 * current_page_samples() / 4;
-				}
-			}
-
-			if (l < 0) {
-				l = 0;
-			}
-
-			center_screen_internal (l + (current_page_samples() / 2), current_page_samples ());
+			center_screen (current_page_samples()/2);
 		}
+
+	} else {
+
+		samplepos_t l = 0;
+
+		if (sample < _leftmost_sample) {
+			/* moving left */
+			if (_session->transport_rolling()) {
+				/* rolling; end up with the playhead at the right of the page */
+				l = sample - current_page_samples ();
+			} else {
+				/* not rolling: end up with the playhead 1/4 of the way along the page */
+				l = sample - current_page_samples() / 4;
+			}
+		} else {
+			/* moving right */
+			if (_session->transport_rolling()) {
+				/* rolling: end up with the playhead on the left of the page */
+				l = sample;
+			} else {
+				/* not rolling: end up with the playhead 3/4 of the way along the page */
+				l = sample - 3 * current_page_samples() / 4;
+			}
+		}
+
+		if (l < 0) {
+			l = 0;
+		}
+
+		center_screen_internal (l + (current_page_samples() / 2), current_page_samples ());
 	}
 }
-
 
 void
 EditingContext::center_screen (samplepos_t sample)
@@ -4137,6 +4258,8 @@ EditingContext::set_minsec_ruler_scale (samplepos_t lower, samplepos_t upper)
 void
 EditingContext::scroll_left_step ()
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	samplepos_t xdelta = (current_page_samples() / 8);
 
 	if (_leftmost_sample > xdelta) {
@@ -4150,6 +4273,8 @@ EditingContext::scroll_left_step ()
 void
 EditingContext::scroll_right_step ()
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	samplepos_t xdelta = (current_page_samples() / 8);
 
 	if (max_samplepos - xdelta > _leftmost_sample) {
@@ -4162,6 +4287,8 @@ EditingContext::scroll_right_step ()
 void
 EditingContext::scroll_left_half_page ()
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	samplepos_t xdelta = (current_page_samples() / 2);
 	if (_leftmost_sample > xdelta) {
 		reset_x_origin (_leftmost_sample - xdelta);
@@ -4173,6 +4300,8 @@ EditingContext::scroll_left_half_page ()
 void
 EditingContext::scroll_right_half_page ()
 {
+	EC_LOCAL_TEMPO_SCOPE;
+
 	samplepos_t xdelta = (current_page_samples() / 2);
 	if (max_samplepos - xdelta > _leftmost_sample) {
 		reset_x_origin (_leftmost_sample + xdelta);
@@ -4181,8 +4310,95 @@ EditingContext::scroll_right_half_page ()
 	}
 }
 
-Gtk::Menu*
-EditingContext::get_single_region_context_menu ()
+void
+EditingContext::region_selection_changed ()
 {
-	return nullptr;
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (!pianoroll_window || selection->regions.empty()) {
+		return;
+	}
+
+	pianoroll_window->remove_regions ();
+
+	std::vector<MidiRegionView*> midi_region_views;
+	std::set<Temporal::Beats> positions;
+
+	for (auto & rv : selection->regions) {
+		MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv);
+		if (mrv) {
+			midi_region_views.push_back (mrv);
+			positions.insert (mrv->region()->position().beats());
+		}
+	}
+
+	if (midi_region_views.empty()) {
+		return;
+	}
+
+	if (positions.size() > 1) {
+		/* multiple positions for the regions, so just pick one of the
+		   positions, and the regions there
+		*/
+
+		Temporal::Beats first_position (*positions.begin());
+
+		for (auto i = midi_region_views.begin(); i != midi_region_views.end(); ) {
+			if ((*i)->region()->position().beats() != first_position) {
+				i = midi_region_views.erase (i);
+			} else {
+				i++;
+			}
+		}
+	}
+
+	bool have_set = false;
+
+	std::shared_ptr<ARDOUR::MidiTrack> kt;
+	std::shared_ptr<ARDOUR::MidiRegion> kr;
+
+	for (auto & mrv : midi_region_views) {
+		TimeAxisView& tav (mrv->get_time_axis_view());
+		RouteTimeAxisView* rtav = dynamic_cast<RouteTimeAxisView*> (&tav);
+		if (!rtav) { /* how */
+			continue;
+		}
+
+		std::shared_ptr<MidiTrack> track = std::dynamic_pointer_cast<MidiTrack> (rtav->stripable());
+		if (!track) {
+			continue;
+		}
+
+		std::shared_ptr<MidiRegion> midi_region = std::dynamic_pointer_cast<MidiRegion> (mrv->region());
+		if (!midi_region) {
+			continue;
+		}
+
+		if (!have_set) {
+			kt = track;
+			kr = midi_region;
+			have_set = true;
+		} else {
+			pianoroll_window->add_region (track, midi_region);
+		}
+	}
+
+	pianoroll_window->set_region (kt, kr);
+}
+
+void
+EditingContext::pianoroll_edit ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (!pianoroll_window) {
+		pianoroll_window = new PianorollWindow (_("Pianoroll Window"), *_session);
+	}
+
+	pianoroll_window->set_show_source (false);
+
+	region_selection_changed ();
+
+	pianoroll_window->show_all ();
+	pianoroll_window->present ();
 }

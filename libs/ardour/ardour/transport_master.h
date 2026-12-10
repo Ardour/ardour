@@ -313,6 +313,14 @@ public:
 	*/
 	virtual std::string position_string () const = 0;
 
+	/* This can be used as display value when transport is not locked,
+	 * but a valid position has been received. e.g LTC standing TC.
+	 */
+	virtual bool valid_position (std::string& tc, samplepos_t& pos, samplepos_t& when) const
+	{
+		return false;
+	}
+
 	virtual bool can_loop () const
 	{
 		return false;
@@ -340,6 +348,8 @@ public:
 				return TRS_MTC;
 			case LTC:
 				return TRS_LTC;
+			case WallClock:
+				return TRS_WallClock;
 			case MIDIClock:
 				break;
 		}
@@ -608,6 +618,8 @@ public:
 	std::string              position_string () const;
 	std::string              delta_string () const;
 
+	bool valid_position (std::string& tc, samplepos_t& pos, samplepos_t& when) const;
+
 	void create_port ();
 
 private:
@@ -633,6 +645,8 @@ private:
 	uint64_t       frames_since_reset;
 	int            delayedlocked;
 
+	samplepos_t    frame_age;
+
 	int            ltc_detect_fps_cnt;
 	int            ltc_detect_fps_max;
 	bool           sync_lock_broken;
@@ -652,6 +666,36 @@ private:
 	bool   _filter_enable;
 	Biquad _lpf;
 	Biquad _hpf;
+};
+
+class LIBARDOUR_API WallClock_TransportMaster : public TimecodeTransportMaster
+{
+public:
+	WallClock_TransportMaster (std::string const&);
+	~WallClock_TransportMaster ();
+
+	void set_session (Session*);
+
+	void pre_process (pframes_t nframes, samplepos_t now, std::optional<samplepos_t>);
+
+	void reset (bool with_pos);
+	bool locked () const { return true; }
+	bool ok () const { return true; }
+
+	samplecnt_t update_interval () const;
+	samplecnt_t resolution () const;
+	bool        requires_seekahead () const { return false; }
+	void        init ();
+
+	Timecode::TimecodeFormat apparent_timecode_format () const;
+	std::string              position_string () const;
+
+	void create_port () {}
+	void check_backend ();
+
+private:
+	samplepos_t _time;
+	bool        _set;
 };
 
 class LIBARDOUR_API MIDIClock_TransportMaster : public TransportMaster, public TransportMasterViaMIDI

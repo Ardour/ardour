@@ -19,9 +19,13 @@
 #include "widgets/tooltips.h"
 
 #include "gtkmm2ext/actions.h"
+#include "gtkmm2ext/utils.h"
 
 #include "editing_context.h"
 #include "chord_box.h"
+#include "chord_dialog.h"
+#include "gui_thread.h"
+#include "keyboard.h"
 #include "ui_config.h"
 
 #include "pbd/i18n.h"
@@ -52,36 +56,37 @@ DoubleButton::DoubleButton (ArdourWidgets::ArdourButton & left, ArdourWidgets::A
 
 ChordBox::ChordBox (EditingContext& ec)
 	: editing_context (ec)
+	, arpeggiate_button (_("Arpeggiate"))
 	, triad_label (_("3-Note Chords (Triads)"))
 	, tetrad_label (_("4-Note Chords (Tetrads)"))
+	, ext_label (_("Extended Chords"))
 	, inversion_label (_("Inversions"))
 	, drop_label (_("Drop Notes"))
 	, _root (0)
-	, _culture (WesternEurope12TET)
+	, _tuning (TwelveTone)
 {
 	using namespace Gtk;
 	using namespace Menu_Helpers;
 	using namespace ArdourWidgets;
 
-	if (tet12_chords.empty()) {
-		build_12tet_chords ();
+	if (chord_info.empty()) {
+		load_12tet_chords ();
 	}
 
 	/* these must match the enum decl order */
-	culture_button.add_menu_elem (MenuElem (_("Western 12TET"), [this]() { set_culture (WesternEurope12TET); }));
-	culture_button.add_menu_elem (MenuElem (_("Byzantine"), [this]() { set_culture (Byzantine); }));
-	culture_button.add_menu_elem (MenuElem (_("Maqams"), [this]() { set_culture (Maqams); }));;
-	culture_button.add_menu_elem (MenuElem (_("Hindustani"), [this]() { set_culture (Hindustani); }));;
-	culture_button.add_menu_elem (MenuElem (_("Carnatic"), [this]() { set_culture (Carnatic); }));;
-	culture_button.add_menu_elem (MenuElem (_("SEAsia"), [this]() { set_culture (SEAsia); }));;
-	culture_button.add_menu_elem (MenuElem (_("China"), [this]() { set_culture (China); }));
+	tuning_button.add_menu_elem (MenuElem (_("Twelve Tone"), [this]() { set_tuning (TwelveTone); }));
 
-	pack_start (culture_button, false, false);
-	culture_button.show ();
-	culture_button.set_active (0);
+	pack_start (tuning_button, false, false);
+	/* Until this does something, don't show it */
+	// tuning_button.show ();
+	tuning_button.hide ();
+	tuning_button.set_no_show_all ();
+	tuning_button.set_active (0);
 
 	set_border_width (12);
 	set_spacing (6);
+
+	EditingContext::ChordsChanged.connect (chord_connection, invalidator (*this), [&]() { refill_tables(); }, gui_context());
 }
 
 ChordBox::~ChordBox ()
@@ -89,32 +94,20 @@ ChordBox::~ChordBox ()
 }
 
 void
-ChordBox::set_culture (MusicalModeCulture culture)
+ChordBox::set_tuning (TuningSystem tuning)
 {
-	if (culture_button.get_active_row_number() != (int) culture) {
-		culture_button.set_active ((int) culture);
+	if (tuning_button.get_active_row_number() != (int) tuning) {
+		tuning_button.set_active ((int) tuning);
 	}
 
-	_culture = culture;
+	_tuning = tuning;
 
-	switch (_culture) {
-	case WesternEurope12TET:
-		if (western_vbox.children().empty()) {
-			build_western ();
+	switch (_tuning) {
+	case TwelveTone:
+		if (twelvetone_vbox.children().empty()) {
+			build_twelvetone ();
 		}
-		pack (western_vbox);
-		break;
-	case Byzantine:
-		break;
-	case Maqams:
-		break;
-	case Hindustani:
-		break;
-	case Carnatic:
-		break;
-	case SEAsia:
-		break;
-	case China:
+		pack (twelvetone_vbox);
 		break;
 	}
 }
@@ -123,10 +116,10 @@ ChordBox::set_culture (MusicalModeCulture culture)
 void
 ChordBox::pack (Gtk::Widget& widget)
 {
-	if (western_vbox.get_parent()) {
-		remove (western_vbox);
+	if (twelvetone_vbox.get_parent()) {
+		remove (twelvetone_vbox);
 	}
-	/* Other culture boxes go here */
+	/* Other tuning boxes go here */
 
 	pack_start (widget, false, false);
 }
@@ -148,9 +141,46 @@ ChordBox::radio_ardour_button_hack (GdkEventButton* ev, ArdourWidgets::ArdourBut
 }
 
 void
+ChordBox::refill_tables ()
+{
+	Gtkmm2ext::container_clear (triad_table);
+	Gtkmm2ext::container_clear (tetrad_table);
+	Gtkmm2ext::container_clear (ext_table);
+
+	int tetrads = 0;
+	int triads = 0;
+	int exts = 0;
+
+	for (auto & s : editing_context.chord_name_list()) {
+		ChordInfo const * ci = ChordProvider::by_short_name (s);
+
+		if (!ci) {
+			continue;
+		}
+
+		if (ci->intervals.size() == 3) {
+			triads++;
+		} else if (ci->intervals.size() == 4) {
+			tetrads++;
+		} else {
+			exts++;
+		}
+	}
+
+	triad_table.resize ((triads + 1) / 2, 2);
+	tetrad_table.resize ((tetrads + 1) / 2, 2);
+	ext_table.resize ((exts + 1) / 2, 2);
+
+	fill_table (triad_table, editing_context.chord_name_list(), 3);
+	fill_table (tetrad_table, editing_context.chord_name_list(), 4);
+	fill_table (ext_table, editing_context.chord_name_list(), -5);
+}
+
+void
 ChordBox::fill_table (Gtk::Table& table, std::vector<std::string> const & names, int chord_size)
 {
 	using namespace Gtk;
+	using namespace Gtkmm2ext;
 	using namespace Menu_Helpers;
 	using namespace ArdourWidgets;
 
@@ -163,7 +193,25 @@ ChordBox::fill_table (Gtk::Table& table, std::vector<std::string> const & names,
 
 	for (auto & s : names) {
 
+		ChordInfo const * ci = ChordProvider::by_short_name (s);
+
+		if (!ci) {
+			++n;
+			continue;
+		}
+
+		if (chord_size < 1) {
+			if ((int) ci->intervals.size() < -chord_size) {
+				++n;
+				continue;
+			}
+		} else if ((int) ci->intervals.size() != chord_size) {
+			++n;
+			continue;
+		}
+
 		butl = manage (new ArdourButton (s));
+		butl->signal_button_press_event().connect ([this,n,chord_size](GdkEventButton* ev) { return tet12_edit_chord (ev, n, chord_size); }, false);
 		butl->signal_clicked.connect ([this,s]() { tet12_replace_chord (s); });
 
 		butr = manage (new ArdourButton);
@@ -179,18 +227,15 @@ ChordBox::fill_table (Gtk::Table& table, std::vector<std::string> const & names,
 		if (n < names.size()) {
 
 			Glib::RefPtr<RadioAction> ract;
-			if (chord_size == 3) {
-				ract = editing_context.draw_triad_action (n);
-			} else {
-				ract = editing_context.draw_tetrad_action (n);
-			}
+			ract = editing_context.draw_chord_action (n);
 
 			if (ract) {
 				butr->set_related_action (ract);
 			}
 		}
 
-		dbut = new DoubleButton (*butl, *butr);
+		dbut = manage (new DoubleButton (*butl, *butr));
+		dbut->show ();
 		table.attach (*dbut, col, col+1, row, row+1);
 
 		++n;
@@ -205,29 +250,22 @@ ChordBox::fill_table (Gtk::Table& table, std::vector<std::string> const & names,
 	table.set_col_spacings (6);
 }
 
-
 void
-ChordBox::build_western ()
+ChordBox::build_twelvetone ()
 {
 	using namespace Gtk;
 	using namespace Menu_Helpers;
 	using namespace ArdourWidgets;
 
-	triad_table.resize (3, 2);
-	tetrad_table.resize (5, 2);
 	inversion_table.resize (1, 2);
 	drop_table.resize (2, 2);
 
 	int row = 0;
 	int col = 0;
 
-	fill_table (triad_table, editing_context.triad_name_list(), 3);
-	fill_table (tetrad_table, editing_context.tetrad_name_list(), 4);
+	refill_tables ();
 
 	/* Inversions */
-
-	row = 0;
-	col = 0;
 
 	ArdourButton* but;
 
@@ -285,25 +323,29 @@ ChordBox::build_western ()
 
 	triad_label.set_alignment (0.0, 0.5);
 	tetrad_label.set_alignment (0.0, 0.5);
+	ext_label.set_alignment (0.0, 0.5);
 	inversion_label.set_alignment (0.0, 0.5);
 	drop_label.set_alignment (0.0, 0.5);
 
-	name_display.modify_font (UIConfiguration::instance().get_LargeBoldFont());
+	name_display.modify_font (UIConfiguration::instance().get_BigBoldFont());
 
-	western_vbox.pack_start (name_display, false, false);
-	western_vbox.pack_start (triad_label, false, false);
-	western_vbox.pack_start (triad_table, false, false);
-	western_vbox.pack_start (tetrad_label, false, false);
-	western_vbox.pack_start (tetrad_table, false, false);
-	western_vbox.pack_start (inversion_label, false, false);
-	western_vbox.pack_start (inversion_table, false, false);
-	western_vbox.pack_start (drop_label, false, false);
-	western_vbox.pack_start (drop_table, false, false);
+	twelvetone_vbox.pack_start (name_display, false, false);
+	twelvetone_vbox.pack_start (triad_label, false, false);
+	twelvetone_vbox.pack_start (triad_table, false, false);
+	twelvetone_vbox.pack_start (tetrad_label, false, false);
+	twelvetone_vbox.pack_start (tetrad_table, false, false);
+	twelvetone_vbox.pack_start (ext_label, false, false);
+	twelvetone_vbox.pack_start (ext_table, false, false);
+	twelvetone_vbox.pack_start (inversion_label, false, false);
+	twelvetone_vbox.pack_start (inversion_table, false, false);
+	twelvetone_vbox.pack_start (drop_label, false, false);
+	twelvetone_vbox.pack_start (drop_table, false, false);
+	twelvetone_vbox.pack_start (arpeggiate_button, false, false);
 
-	western_vbox.show_all ();
-	western_vbox.set_spacing (6);
+	twelvetone_vbox.show_all ();
+	twelvetone_vbox.set_spacing (6);
 
-	pack_start (western_vbox);
+	pack_start (twelvetone_vbox);
 }
 
 void
@@ -313,20 +355,22 @@ ChordBox::show_chord (std::string const & name)
 }
 
 bool
-ChordBox::get_midi_chord (int root_pitch, std::vector<int>& pitches) const
+ChordBox::get_midi_chord (int root_pitch, std::vector<int>& pitches, bool& arpeggiate) const
 {
 	std::string const & chord_name = editing_context.draw_chord_name ();
 	if (chord_name.empty()) {
 		return false;
 	}
 
-	auto res = tet12_chords.find (chord_name);
+	arpeggiate = arpeggiate_button.get_active ();
 
-	if (res != tet12_chords.end()) {
-		for (auto & interval : res->second) {
-			pitches.push_back (root_pitch + interval);
+	for (auto const & ci : chord_info) {
+		if (ci.short_name == chord_name) {
+			for (auto & interval : ci.intervals) {
+				pitches.push_back (root_pitch + interval);
+			}
+			return true;
 		}
-		return true;
 	}
 
 	return false;
@@ -335,12 +379,46 @@ ChordBox::get_midi_chord (int root_pitch, std::vector<int>& pitches) const
 void
 ChordBox::tet12_replace_chord (std::string const & name)
 {
-	auto res = tet12_chords.find (name);
-
-	if (res != tet12_chords.end()) {
-		ReplaceChord (res->second); /* EMIT SIGNAL */
+	for (auto const & ci : chord_info) {
+		if (ci.short_name == name) {
+			ReplaceChord (ci.intervals); /* EMIT SIGNAL */
+			return;
+		}
 	}
 }
+
+bool
+ChordBox::tet12_edit_chord (GdkEventButton* ev, size_t n, int chord_size)
+{
+	using namespace Gtk;
+	using namespace Gtkmm2ext;
+
+	if (!Keyboard::is_context_menu_event (ev) &&
+	    (ev->type != GDK_2BUTTON_PRESS || ev->button != 1)) {
+		return false;
+	}
+
+	ChordDialog cd (editing_context, *this, chord_size);
+	cd.present ();
+
+	switch (cd.run()) {
+	case RESPONSE_OK:
+		break;
+	default:
+		return true;
+	}
+
+	ChordInfo ci (cd.get_chord ());
+
+	if (cd.is_protected()) {
+		EditingContext::change_chord_list (n, ci.short_name);
+	} else {
+		ChordProvider::add_chord (ci);
+	}
+
+	return true;
+}
+
 
 void
 ChordBox::tet12_invert_chord (bool up)

@@ -34,46 +34,50 @@ receive_stdout (std::string* out, const std::string& data, size_t size)
 	*out += data;
 }
 
-FFMPEGFileImportableSource::FFMPEGFileImportableSource (const std::string& path, int channel)
+FFMPEGFileImportableSource::FFMPEGFileImportableSource (const std::string& path, int channel, bool for_recovery)
 	: _path (path)
 	, _channel (channel)
 	, _buffer (32768)
-	, _ffmpeg_should_terminate (0)
+	, _ffmpeg_should_terminate (false)
+	, _read_complete (false)
 	, _read_pos (0)
 	, _ffmpeg_exec (0)
 {
-	std::string ffprobe_exe, unused;
-	if (!ArdourVideoToolPaths::transcoder_exe (unused, ffprobe_exe)) {
-		PBD::error << "FFMPEGFileImportableSource: Can't find ffprobe and ffmpeg" << endmsg;
-		throw failed_constructor ();
-	}
+	std::string ffprobe_output;
 
-	int    a    = 0;
-	char** argp = (char**)calloc (10, sizeof (char*));
+	{
+		std::string ffprobe_exe, unused;
+		if (!ArdourVideoToolPaths::transcoder_exe (unused, ffprobe_exe)) {
+			PBD::error << "FFMPEGFileImportableSource: Can't find ffprobe and ffmpeg" << endmsg;
+			throw failed_constructor ();
+		}
 
-	argp[a++] = strdup (ffprobe_exe.c_str ());
-	argp[a++] = strdup (_path.c_str ());
-	argp[a++] = strdup ("-show_streams");
-	argp[a++] = strdup ("-of");
-	argp[a++] = strdup ("json");
+		int    a    = 0;
+		char** argp = (char**)calloc (10, sizeof (char*));
 
-	ARDOUR::SystemExec* exec = new ARDOUR::SystemExec (ffprobe_exe, argp, true);
-	PBD::info << "Probe command: { " << exec->to_s () << "}" << endmsg;
+		argp[a++] = strdup (ffprobe_exe.c_str ());
+		argp[a++] = strdup (_path.c_str ());
+		argp[a++] = strdup ("-show_streams");
+		argp[a++] = strdup ("-of");
+		argp[a++] = strdup ("json");
 
-	if (exec->start ()) {
-		PBD::error << "FFMPEGFileImportableSource: External decoder (ffprobe) cannot be started." << endmsg;
+		ARDOUR::SystemExec* exec = new ARDOUR::SystemExec (ffprobe_exe, argp, true);
+		PBD::info << "Probe command: { " << exec->to_s () << "}" << endmsg;
+
+		PBD::ScopedConnection c;
+		exec->ReadStdout.connect_same_thread (c, std::bind (&receive_stdout, &ffprobe_output, std::placeholders::_1, std::placeholders::_2));
+
+		if (exec->start ()) {
+			PBD::error << "FFMPEGFileImportableSource: External decoder (ffprobe) cannot be started." << endmsg;
+			delete exec;
+			throw failed_constructor ();
+		}
+		/* wait for ffprobe process to exit */
+		exec->wait ();
 		delete exec;
-		throw failed_constructor ();
 	}
 
 	try {
-		PBD::ScopedConnection c;
-		std::string           ffprobe_output;
-		exec->ReadStdout.connect_same_thread (c, std::bind (&receive_stdout, &ffprobe_output, std::placeholders::_1, std::placeholders::_2));
-
-		/* wait for ffprobe process to exit */
-		exec->wait ();
-
 		namespace pt = boost::property_tree;
 		pt::ptree          root;
 		std::istringstream is (ffprobe_output);
@@ -81,15 +85,32 @@ FFMPEGFileImportableSource::FFMPEGFileImportableSource (const std::string& path,
 		pt::read_json (is, root);
 
 		// TODO: Find the stream with the most channels, rather than whatever the first one is.
-		_channels         = root.get<int> ("streams..channels");
-		_length           = root.get<int64_t> ("streams..duration_ts");
-		_samplerate       = root.get<int> ("streams..sample_rate");
-		_natural_position = root.get<int64_t> ("streams..start_pts");
-		_format_name      = root.get<std::string> ("streams..codec_long_name");
-		delete exec;
+		_channels    = root.get<int> ("streams..channels");
+		_samplerate  = root.get<int> ("streams..sample_rate");
+		_format_name = root.get<std::string> ("streams..codec_long_name");
+
+		if (for_recovery) {
+			/* this may be missing for corrup FLAC files */
+			try {
+				_length = root.get<int64_t> ("streams..duration_ts");
+			} catch (...) {
+				_length = 9223372036854775807; // SF_COUNT_MAX
+			}
+		} else {
+			_length = root.get<int64_t> ("streams..duration_ts");
+		}
+
+		/* this is only present in video files */
+		try {
+			_natural_position = root.get<int64_t> ("streams..start_pts");
+		} catch (...) {
+			_natural_position = 0;
+		}
 	} catch (...) {
 		PBD::error << "FFMPEGFileImportableSource: Failed to read file metadata" << endmsg;
-		delete exec;
+#ifndef NDEBUG
+		std::cerr << "--8<-- FFMPEGFileImportableSource failed for: '"<< path << "'\n" << ffprobe_output << "-->8--\n";
+#endif
 		throw failed_constructor ();
 	}
 
@@ -123,8 +144,7 @@ FFMPEGFileImportableSource::seek (samplepos_t pos)
 				PBD::warning << string_compose ("FFMPEGFileImportableSource: Reached EOF while trying to seek to %1", pos) << endmsg;
 				break;
 			}
-			// TODO: don't just spin, but use some signalling
-			Glib::usleep (1000);
+			Glib::usleep (10000); // 10 ms
 			continue;
 		}
 		guint inc = std::min<guint> (read_space, pos - _read_pos);
@@ -140,16 +160,25 @@ FFMPEGFileImportableSource::read (Sample* dst, samplecnt_t nframes)
 		start_ffmpeg ();
 	}
 
+	int timeout = 0;
+
 	samplecnt_t total_read = 0;
 	while (nframes > 0) {
 		guint read = _buffer.read (dst + total_read, nframes);
 		if (read == 0) {
-			if (!_ffmpeg_exec->is_running ()) {
-				// FFMPEG quit, must have reached EOF.
+			if (_read_complete.load ()) {
 				break;
 			}
-			// TODO: don't just spin, but use some signalling
-			Glib::usleep (1000);
+			if (!_ffmpeg_exec->is_running ()) {
+				// FFMPEG quit?, wait 1 sec
+				if (++timeout > 200 || _ffmpeg_should_terminate.load ()) {
+#ifndef NDEBUUG
+					std::cerr << "FFMPEGFileImportableSource::read aborted\n";
+#endif
+					break;
+				}
+			}
+			Glib::usleep (5000); // 5ms
 			continue;
 		}
 		nframes -= read;
@@ -188,25 +217,33 @@ FFMPEGFileImportableSource::start_ffmpeg ()
 
 	_ffmpeg_exec = new ARDOUR::SystemExec (ffmpeg_exe, argp, true);
 	PBD::info << "Decode command: { " << _ffmpeg_exec->to_s () << "}" << endmsg;
+
+	_ffmpeg_should_terminate.store (false);
+	_read_complete.store (false);
+
+	_leftover_data.clear ();
+	_ffmpeg_conn.drop_connections ();
+
+	_ffmpeg_exec->ReadStdout.connect_same_thread (_ffmpeg_conn, std::bind (&FFMPEGFileImportableSource::did_read_data, this, std::placeholders::_1, std::placeholders::_2));
+	_ffmpeg_exec->Terminated.connect_same_thread (_ffmpeg_conn, std::bind (&FFMPEGFileImportableSource::terminated, this));
+
 	if (_ffmpeg_exec->start ()) {
 		PBD::error << "FFMPEGFileImportableSource: External decoder (ffmpeg) cannot be started." << endmsg;
 		throw std::runtime_error ("Failed to start ffmpeg");
 	}
-
-	_ffmpeg_exec->ReadStdout.connect_same_thread (_ffmpeg_conn, std::bind (&FFMPEGFileImportableSource::did_read_data, this, std::placeholders::_1, std::placeholders::_2));
 }
 
 void
 FFMPEGFileImportableSource::reset ()
 {
 	// TODO: actually signal did_read_data to unblock
-	_ffmpeg_should_terminate.store (1);
+	_ffmpeg_should_terminate.store (true);
 	delete _ffmpeg_exec;
 	_ffmpeg_exec = 0;
-	_ffmpeg_conn.disconnect ();
+	_ffmpeg_conn.drop_connections ();
 	_buffer.reset ();
+	_leftover_data.clear ();
 	_read_pos = 0;
-	_ffmpeg_should_terminate.store (0);
 }
 
 void
@@ -228,8 +265,7 @@ FFMPEGFileImportableSource::did_read_data (std::string data, size_t size)
 		PBD::RingBuffer<float>::rw_vector wv;
 		_buffer.get_write_vector (&wv);
 		if (wv.len[0] == 0) {
-			// TODO: don't just spin, but use some signalling
-			Glib::usleep (1000);
+			Glib::usleep (2000);
 			continue;
 		}
 
@@ -246,4 +282,25 @@ FFMPEGFileImportableSource::did_read_data (std::string data, size_t size)
 		}
 		_buffer.increment_write_idx (written);
 	}
+}
+
+void
+FFMPEGFileImportableSource::terminated ()
+{
+	if (!_leftover_data.empty()) {
+		samplecnt_t n_samples = _leftover_data.length () / sizeof (float);
+		const char* cur = _leftover_data.data ();
+		while (n_samples > 0) {
+			if (_buffer.write_space () == 0) {
+				Glib::usleep (5000);
+				continue;
+			}
+			Sample s;
+			memcpy (&s, cur, sizeof (float));
+			_buffer.write (&s, 1);
+			cur += sizeof (float);
+			--n_samples;
+		}
+	}
+	_read_complete.store (true);
 }

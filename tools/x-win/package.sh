@@ -18,7 +18,7 @@ test -f gtk2_ardour/wscript || exit 1
 : ${SRCCACHE=/var/tmp/winsrc}  # source-code tgz cache
 : ${CURLOPT="-s -S --retry-connrefused --retry 3"}
 
-: ${HARRISONCHANNELSTRIP=harrison_channelstrip}
+: ${HARRISONCHANNELSTRIP=harrison_channelstrip${major_version}}
 : ${HARRISONLV2=harrison_lv2s-n}
 : ${HARRISONDSPURL=https://builder.harrisonconsoles.com/pub/dsp}
 
@@ -232,7 +232,7 @@ else
 	cp /usr/lib/gcc/${XPREFIX}/*/libgcc_s_sjlj-1.dll $DESTDIR/bin/
 	cp /usr/lib/gcc/${XPREFIX}/*/libstdc++-6.dll $DESTDIR/bin/
 fi
-#Ubuntu's 14.04's mingw needs this one for the std libs above
+
 if test -f /usr/${XPREFIX}/lib/libwinpthread-1.dll; then
 	cp /usr/${XPREFIX}/lib/libwinpthread-1.dll $DESTDIR/bin/
 fi
@@ -313,6 +313,13 @@ fi
 OUTFILE="${TMPDIR}/${PRODUCT_NAME}-${ARDOURVERSION}${BUILDTYPE}-${WARCH}-Setup.exe"
 
 if test -n "$PACKAGE_GDB"; then
+	echo " === bundle gdb + custom libwinpthread-1.dll"
+	# https://gist.github.com/x42/469f412b51294d5123be82f34906ba3f
+	# applied to mingw-w64-12.0.0 to work around thread_local use after free
+	# https://github.com/msys2/MINGW-packages/issues/2519
+	download libwinpthread-1.dll http://ardour.org/files/deps/libwinpthread-1.dll
+	cp ${SRCCACHE}/libwinpthread-1.dll $DESTDIR/bin/
+
 	# re-packaged from https://packages.msys2.org/package/mingw-w64-x86_64-gdb
 	download gdb12-win64.tar.xz http://ardour.org/files/gdb/gdb12-win64.tar.xz
 	cd ${SRCCACHE}
@@ -624,6 +631,17 @@ fi
 cat >> $NSISFILE << EOF
   CreateShortCut "\$SMPROGRAMS\\${PRODUCT_ID}${SFX}\\Uninstall.lnk" "\$INSTDIR\\uninstall.exe" "" "\$INSTDIR\\uninstall.exe" 0
 SectionEnd
+EOF
+
+if test -z "$MIXBUS" -a -z "$LIVETRAX" -a -z "$VBM"; then
+	cat >> $NSISFILE << EOF
+Section "Lua CLI Shortcut" SecLuaCLI
+  CreateShortCut "\$SMPROGRAMS\\${PRODUCT_ID}${SFX}\\${PROGRAM_NAME} Lua.lnk" "\$INSTDIR\\bin\\${PRODUCT_NAME}${PRODUCT_VERSION}-lua.exe" "" "\$INSTDIR\\bin\\${PRODUCT_EXE}" 0
+SectionEnd
+EOF
+fi
+
+cat >> $NSISFILE << EOF
 LangString DESC_SecMainProg \${LANG_ENGLISH} "${PROGRAM_NAME} ${ARDOURVERSION}\$\\r\$\\n${VERSIONINFO}\$\\r\$\\n${ARDOURDATE}"
 LangString DESC_SecWASAPI \${LANG_ENGLISH} "WASAPI Audio Driver\$\\r\$\\nOnly works on Vista or later. Windows 10 Users may currently also experience issues if this is installed."
 EOF

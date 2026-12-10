@@ -55,6 +55,7 @@
 #include "editor_automation_line.h"
 #include "automation_time_axis.h"
 #include "editor_automation_line.h"
+#include "midi_automation_line.h"
 #include "control_point.h"
 #include "editor_drag.h"
 #include "midi_time_axis.h"
@@ -669,10 +670,16 @@ Editor::canvas_line_event (GdkEvent *event, ArdourCanvas::Item* item, EditorAuto
 {
 	ItemType type;
 	RegionFxLine* rfl;
+	MidiAutomationLine* mal;
 	if ((rfl = dynamic_cast<RegionFxLine*> (al)) != 0) {
 		type = GainLineItem;
 		if (event->type == GDK_BUTTON_PRESS) {
 			clicked_regionview = &rfl->region_view ();
+		}
+	} else if ((mal = dynamic_cast<MidiAutomationLine*> (al)) != 0) {
+		type = EditorAutomationLineItem;
+		if (event->type == GDK_BUTTON_PRESS) {
+			clicked_regionview = &mal->region_view ();
 		}
 	} else {
 		type = EditorAutomationLineItem;
@@ -1174,9 +1181,9 @@ Editor::canvas_section_box_event (GdkEvent *event)
 			   && event->button.button == 1) {
 				_drags->set (new CursorDrag (*this, *_playhead_cursor, false), event);
 			}
-			/*fallthrough*/
+			[[fallthrough]];
 		case GDK_2BUTTON_PRESS:
-			/*fallthrough*/
+			[[fallthrough]];
 		case GDK_3BUTTON_PRESS:
 			return !Keyboard::modifier_state_equals (event->button.state, Keyboard::PrimaryModifier);
 		case GDK_BUTTON_RELEASE:

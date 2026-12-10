@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cassert>
 #include <algorithm>
+#include <regex>
 
 #include <glibmm.h>
 #include <boost/algorithm/string.hpp>
@@ -91,6 +92,7 @@
 #include "ardour/revision.h"
 #include "ardour/route.h"
 #include "ardour/route_group.h"
+#include "ardour/scale.h"
 #include "ardour/send.h"
 #include "ardour/session.h"
 #include "ardour/solo_control.h"
@@ -1169,7 +1171,9 @@ Route::add_processors (const ProcessorList& others, std::shared_ptr<Processor> b
 
 			std::shared_ptr<TriggerBox> tb = std::dynamic_pointer_cast<TriggerBox> (other);
 			if (tb) {
+				tbr_connection.disconnect ();
 				_triggerbox = tb;
+				_triggerbox->RecEnableChanged.connect_same_thread (tbr_connection, [this]() { reorder_triggerbox_for_recording(); });
 			}
 
 			if (other == _meter) {
@@ -2727,6 +2731,7 @@ Route::state (bool save_template) const
 	}
 
 	node->add_child_copy (Slavable::get_state());
+	node->add_child_nocopy (ScaleProvider::get_state());
 
 	return *node;
 }
@@ -2818,6 +2823,12 @@ Route::set_state (const XMLNode& node, int version)
 			}
 		} else if (child->name() == Slavable::xml_node_name) {
 			Slavable::set_state (*child, version);
+		} else if (child->name() == ScaleProvider::xml_node_name) {
+			try {
+				ScaleProvider::set_state (*child, version);
+			} catch (...) {
+				std::cerr << name() << ": failed to set scale provider state from XML\n";
+			}
 		}
 	}
 
@@ -2944,6 +2955,11 @@ Route::set_state (const XMLNode& node, int version)
 		} else if (child->name() == Automatable::xml_node_name) {
 			set_automation_xml_state (*child, Evoral::Parameter(NullAutomation));
 		}
+	}
+
+	if (is_monitor()) {
+		_gain_control->set_flag (Controllable::MonitorControl);
+		_trim_control->set_flag (Controllable::MonitorControl);
 	}
 
 	if (_delayline) {
@@ -3280,7 +3296,10 @@ Route::import_state (const XMLNode& node, bool use_pbd_ids, bool processor_only)
 						pi->sidechain_input ()->changed.connect_same_thread (*pi, std::bind (&Route::sidechain_change_handler, this, _1));
 					}
 					new_processors.push_back (processor);
-					processor_state.add_child_copy (*child);
+					/* state is set correctly, only insert at right position */
+					XMLNode* proc = new XMLNode (*child);
+					proc->set_property ("id", processor->id());
+					processor_state.add_child_nocopy (*proc);
 				} else {
 					/* processor was found, reuse it */
 					reuse.push_back (id);
@@ -3383,6 +3402,10 @@ Route::import_state (const XMLNode& node, bool use_pbd_ids, bool processor_only)
 			std::string mute_point;
 			if (child->get_property ("mute-point", mute_point)) {
 				_mute_master->set_mute_points (mute_point);
+			}
+		} else if (child->name() == X_("Pannable")) {
+			if (_pannable) {
+				_pannable->set_state (*child, version);
 			}
 		}
 	}
@@ -3540,6 +3563,8 @@ Route::set_processor_state (const XMLNode& node, int version)
 		} else if (prop->value() == "triggerbox") {
 			if (!_triggerbox) {
 				_triggerbox.reset (new TriggerBox (_session, _default_type));
+				tbr_connection.disconnect ();
+				_triggerbox->RecEnableChanged.connect_same_thread (tbr_connection, [this]() { reorder_triggerbox_for_recording(); });
 				_triggerbox->set_owner (this);
 			}
 			_triggerbox->set_state (**niter, version);
@@ -5056,11 +5081,110 @@ Route::save_as_template (const string& path, const string& name, const string& d
 	return rv;
 }
 
+bool Route::set_name_sequence (std::string const& str)
+{
+	if (_session.loading ()) {
+		return false;
+	}
+
+	PresentationInfo::Flag flags         = _presentation_info.flags();
+	PresentationInfo::Flag flags_exclude = PresentationInfo::Flag (PresentationInfo::Auditioner | PresentationInfo::Hidden | PresentationInfo::Singleton); // preliminary route check
+	PresentationInfo::Flag flags_mask    = PresentationInfo::Flag (flags & PresentationInfo::Route);
+	if (flags & flags_exclude) {
+		return false;
+	}
+
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+	Glib::ustring ustr (str);
+	Glib::RefPtr<Glib::Regex> sequence_regex = Glib::Regex::create ("^(.*)(\\d+)\\.\\.(\\d+)(.*)$");
+	Glib::MatchInfo matches;
+	bool found = sequence_regex->match (ustr, matches);
+#else
+	std::regex sequence_regex ("^(.*)(\\d+)\\.\\.(\\d+)(.*)$");
+	std::smatch matches;
+	bool found = std::regex_search (str, matches, sequence_regex);
+#endif
+	bool numeric = true;
+
+	if (!found) {
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+	    Glib::RefPtr<Glib::Regex> sequence_regex = Glib::Regex::create ("^(.*)([[:alpha:]])\\.\\.([[:alpha:]])(.*)$");
+	    found = sequence_regex->match (ustr, matches);
+#else
+		std::regex sequence_regex ("^(.*)([[:alpha:]])\\.\\.([[:alpha:]])(.*)$");
+		found = std::regex_search (str, matches, sequence_regex);
+#endif
+		numeric = false;
+	}
+
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+	if (found && matches.matches() && matches.get_match_count() == 5)
+#else
+	if (found && !matches.empty() && matches.size() == 5)
+#endif
+	{
+		bool rv  = true;
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+		std::string start (matches.fetch(2));
+		std::string end   (matches.fetch(3));
+#else
+		std::string start (matches[2]);
+		std::string end   (matches[3]);
+#endif
+		bool lowcase = !std::isupper(static_cast<unsigned char>(start[0]));
+		if (!numeric) {
+			if (lowcase) {
+				end[0] = std::tolower (end[0]);
+			} else{
+				end[0] = std::toupper (end[0]);
+			}
+		}
+		if (PBD::naturally_less (start, end)) {
+			bool iter = false;
+			for (auto const& r : _session.get_routelist ()) {
+				if (r == shared_from_this ()) {
+					iter = true;
+				}
+				if (!iter) {
+					continue;
+				}
+
+				if (0 == (r->_presentation_info.flags() & flags_mask)) {
+					return true;
+				}
+
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+				rv &= r->set_name (string_compose("%1%2%3", std::string(matches.fetch(1)), start, std::string(matches.fetch(4))));
+#else
+				rv &= r->set_name (string_compose("%1%2%3", matches[1], start, matches[4]));
+#endif
+				if (start == end || !rv) {
+					break;
+				}
+				if (numeric) {
+					start = ARDOUR::bump_name_number (start);
+				} else {
+					start = ARDOUR::bump_name_abc (start);
+					if (lowcase) {
+						start[0] = std::tolower(start[0]);
+					}
+				}
+			}
+			return rv;
+		}
+	}
+	return false;
+}
+
 bool
 Route::set_name (const string& str)
 {
 	if (str.empty ()) {
 		return false;
+	}
+
+	if (set_name_sequence (str)) {
+		return true;
 	}
 
 	if (str == name()) {
@@ -5586,6 +5710,9 @@ Route::setup_invisible_processors ()
 	ProcessorList new_processors;
 	ProcessorList foldback_sends;
 
+	bool const session_rec = _session.get_record_enabled ();
+	bool const clip_rec    = _triggerbox && (_triggerbox->record_enabled() >= Enabled) && !session_rec;
+
 	/* find visible processors */
 
 	for (auto & proc : _processors) {
@@ -5814,10 +5941,16 @@ Route::setup_invisible_processors ()
 			}
 		}
 
-		if (_triggerbox && (_disk_io_point != DiskIOCustom)) {
+		if (!clip_rec && _triggerbox && (_disk_io_point != DiskIOCustom)) {
 			/* BEFORE polarity */
 			new_processors.insert (polarity_pos, _triggerbox);
 		}
+	}
+
+	if (clip_rec) {
+		ProcessorList::iterator writer_pos = find (new_processors.begin(), new_processors.end(), _disk_writer);
+		assert (writer_pos != new_processors.end());
+		new_processors.insert (writer_pos, _triggerbox);
 	}
 
 	/* EXPORT PROCESSOR */
@@ -6567,8 +6700,10 @@ Route::monitoring_state () const
 		assert (track_rec != clip_rec);
 
 		if (clip_rec) {
-			/* preparing to, or actively recording into a slot */
-			return MonitoringInput;
+			/* preparing to, or actively recording into a slot. Use
+			   the same monitoring settings as timeline recording.
+			*/
+			return get_input_monitoring_state (true, auto_input_does_talkback) & auto_monitor_mask;
 		}
 
 		if (!roll) {

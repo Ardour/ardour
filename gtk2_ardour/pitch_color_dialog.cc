@@ -65,7 +65,7 @@ PitchColorDialog::color_chosen (int n, ColorButton* cb)
 {
 	uint32_t c = Gtkmm2ext::gdk_color_to_rgba (cb->get_color ());
 
-	if (n < (int) NoteBase::pitch_colors.size()) {
+	if (n >= (int) NoteBase::pitch_colors.size()) {
 		NoteBase::pitch_colors.resize (n + 12);
 	}
 
@@ -92,7 +92,7 @@ PitchColorDialog::refill ()
 
 	for (int n = 0; n < pitch_cycle; ++n) {
 		pitch_label = manage (new Label);
-		snprintf (buf, sizeof (buf), "%d (%s)", n+1, ARDOUR::ParameterDescriptor::midi_note_name (n).c_str());
+		snprintf (buf, sizeof (buf), "%d (%s)", n+1, ARDOUR::ParameterDescriptor::midi_note_name (n, true, false, true).c_str());
 		pitch_label->set_text (buf);
 
 		color_button = manage (new ColorButton);

@@ -108,6 +108,7 @@
 #include "audio_time_axis.h"
 #include "automation_time_axis.h"
 #include "bundle_manager.h"
+#include "chord_box.h"
 #include "crossfade_edit.h"
 #include "debug.h"
 #include "editing.h"
@@ -125,6 +126,7 @@
 #include "editor_snapshots.h"
 #include "editor_sources.h"
 #include "editor_summary.h"
+#include "editor_vsummary.h"
 #include "enums_convert.h"
 #include "export_report.h"
 #include "global_port_matrix.h"
@@ -133,6 +135,7 @@
 #include "keyboard.h"
 #include "luainstance.h"
 #include "marker.h"
+#include "midi_inspector.h"
 #include "midi_region_view.h"
 #include "midi_time_axis.h"
 #include "midi_view.h"
@@ -285,7 +288,7 @@ Editor::Editor ()
 	, videotl_group (nullptr)
 	, videotl_bar_height (4)
 	, _region_boundary_cache_dirty (true)
-	, edit_packer (4, 4, true)
+	, edit_packer (5, 4, true)
 	, unused_adjustment (0.0, 0.0, 10.0, 400.0)
 	, controls_layout (unused_adjustment, vertical_adjustment)
 	, _scroll_callbacks (0)
@@ -322,9 +325,7 @@ Editor::Editor ()
 	, _visible_track_count (-1)
 	,  toolbar_selection_clock_table (2,3)
 	,  automation_mode_button (_("mode"))
-	, _all_region_actions_sensitized (false)
 	, _ignore_region_action (false)
-	, _last_region_menu_was_main (false)
 	, _track_selection_change_without_scroll (false)
 	, _editor_track_selection_change_without_scroll (false)
 	, _section_box (nullptr)
@@ -365,6 +366,7 @@ Editor::Editor ()
 	, _pending_locate_request (false)
 	, _pending_initial_locate (false)
 	, _summary (nullptr)
+	, _vsummary (nullptr)
 	, _group_tabs (nullptr)
 	, _last_motion_y (0)
 	, layering_order_editor (nullptr)
@@ -378,6 +380,9 @@ Editor::Editor ()
 	, track_drag (nullptr)
 	, _visible_marker_types (all_marker_types)
 	, _visible_range_types (all_range_types)
+	, _midi_inspector (nullptr)
+	, midi_inspector_scrolled_window (nullptr)
+	, xcursor (nullptr)
 {
 	/* we are a singleton */
 
@@ -437,9 +442,11 @@ Editor::Editor ()
 
 	initialize_canvas ();
 
-	CairoWidget::set_focus_handler (sigc::mem_fun (ARDOUR_UI::instance(), &ARDOUR_UI::reset_focus));
+	CairoWidget::set_focus_handler (sigc::mem_fun (*ARDOUR_UI::instance(), &ARDOUR_UI::reset_focus));
 
 	_summary = new EditorSummary (*this);
+
+	_vsummary = new EditorVSummary (*this);
 
 	TempoMap::MapChanged.connect (tempo_map_connection, invalidator (*this), std::bind (&Editor::tempo_map_changed, this), gui_context());
 
@@ -447,8 +454,6 @@ Editor::Editor ()
 	selection->TracksChanged.connect (sigc::mem_fun(*this, &Editor::track_selection_changed));
 
 	ZoomChanged.connect (sigc::mem_fun (*this, &Editor::update_section_rects));
-
-	editor_regions_selection_changed_connection = selection->RegionsChanged.connect (sigc::mem_fun(*this, &Editor::region_selection_changed));
 
 	selection->MarkersChanged.connect (sigc::mem_fun(*this, &Editor::marker_selection_changed));
 
@@ -476,6 +481,7 @@ Editor::Editor ()
 	controls_layout.signal_scroll_event().connect (sigc::mem_fun(*this, &Editor::control_layout_scroll), false);
 
 	_group_tabs->signal_scroll_event().connect (sigc::mem_fun(*this, &Editor::control_layout_scroll), false);
+	_vsummary->signal_scroll_event().connect (sigc::mem_fun(*this, &Editor::control_layout_scroll), false);
 
 	set_canvas_cursor (nullptr);
 
@@ -515,6 +521,11 @@ Editor::Editor ()
 	edit_packer.attach (controls_layout,         2, 3, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
 	/* canvas */
 	edit_packer.attach (*_track_canvas_viewport, 3, 4, 0, 2,    FILL|EXPAND, FILL|EXPAND, 0, 0);
+	/* vertical summary */
+	_vsummary_frame.set_name("SummaryFrame");
+	_vsummary_frame.add(*_vsummary);
+	edit_packer.attach (_vsummary_frame,         4, 5, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
+	_vsummary->set_size_request(20 * UIConfiguration::instance().get_ui_scale(), -1);
 
 	PresentationInfo::Change.connect (*this, MISSING_INVALIDATOR, std::bind (&Editor::presentation_info_changed, this, _1), gui_context());
 
@@ -536,31 +547,6 @@ Editor::Editor ()
 	Location::end_changed.connect (*this, invalidator (*this), std::bind (&Editor::location_changed, this, _1), gui_context());
 	Location::changed.connect (*this, invalidator (*this), std::bind (&Editor::location_changed, this, _1), gui_context());
 
-	add_notebook_page (_("Tracks"), _("Tracks & Busses"), _routes->widget ());
-	add_notebook_page (_("Sources"), _("Sources"), _sources->widget ());
-	add_notebook_page (_("Regions"), _("Regions"), _regions->widget ());
-	add_notebook_page (_("Clips"), _("Clips"), _trigger_clip_picker);
-	add_notebook_page (_("Arrange"), _("Arrangement"), _sections->widget ());
-	add_notebook_page (_("Snaps"), _("Snapshots"), _snapshots->widget ());
-	add_notebook_page (_("Groups"), _("Track & Bus Groups"), _route_groups->widget ());
-	add_notebook_page (_("Marks"), _("Ranges & Marks"), _locations->widget ());
-
-	_notebook_tab2.set_index (4);
-
-	_the_notebook.set_show_tabs (false);
-	_the_notebook.set_scrollable (true);
-	_the_notebook.popup_disable ();
-	_the_notebook.show_all ();
-
-	_the_notebook.signal_switch_page().connect ([this](GtkNotebookPage*, guint page) {
-			std::string label (_the_notebook.get_tab_label_text (*_the_notebook.get_nth_page (page)));
-			_notebook_tab1.set_active (label);
-			_notebook_tab2.set_active (label);
-			instant_save ();
-			});
-
-	_notebook_tab1.set_name ("tab button");
-	_notebook_tab2.set_name ("tab button");
 
 	/* Pick up some settings we need to cache, early */
 
@@ -691,6 +677,49 @@ Editor::Editor ()
 	register_actions ();
 	bind_mouse_mode_buttons ();
 
+	/* MIDI Inspect needs MIDI bindings during construction*/
+
+	_midi_inspector = manage (new MidiInspector (*this));
+	_midi_inspector->chord_box->ReplaceChord.connect ([this](std::vector<int> intervals) { replace_chord (intervals); });
+	_midi_inspector->chord_box->InvertChord.connect ([this](bool up) { invert_selected_chord (up); });
+	_midi_inspector->chord_box->DropChord.connect ([this](std::vector<int> which_notes) { drop_selected_chord (which_notes); });
+
+	add_notebook_page (_("Tracks"), _("Tracks & Busses"), _routes->widget ());
+	add_notebook_page (_("Sources"), _("Sources"), _sources->widget ());
+	add_notebook_page (_("Regions"), _("Regions"), _regions->widget ());
+	add_notebook_page (_("Clips"), _("Clips"), _trigger_clip_picker);
+	add_notebook_page (_("Arrange"), _("Arrangement"), _sections->widget ());
+	add_notebook_page (_("Snaps"), _("Snapshots"), _snapshots->widget ());
+	add_notebook_page (_("Groups"), _("Track & Bus Groups"), _route_groups->widget ());
+	add_notebook_page (_("Marks"), _("Ranges & Marks"), _locations->widget ());
+
+	/* Don't want to create adjustments for this, and C++ API doesn't allow
+	 * a ScrolledWindow without specified adjustments (unlike the C
+	 * one). So ... fall back to C API.
+	 */
+
+	midi_inspector_scrolled_window = wrap (GTK_SCROLLED_WINDOW (gtk_scrolled_window_new (nullptr, nullptr)));
+	midi_inspector_scrolled_window->set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_AUTOMATIC);
+	midi_inspector_scrolled_window->add (*_midi_inspector);
+	add_notebook_page (_("MIDI Tools"), _("MIDI Tools"), *midi_inspector_scrolled_window);
+
+	_notebook_tab2.set_index (4);
+
+	_the_notebook.set_show_tabs (false);
+	_the_notebook.set_scrollable (true);
+	_the_notebook.popup_disable ();
+	_the_notebook.show_all ();
+
+	_the_notebook.signal_switch_page().connect ([this](GtkNotebookPage*, guint page) {
+			std::string label (_the_notebook.get_tab_label_text (*_the_notebook.get_nth_page (page)));
+			_notebook_tab1.set_active (label);
+			_notebook_tab2.set_active (label);
+			instant_save ();
+			});
+
+	_notebook_tab1.set_name ("tab button");
+	_notebook_tab2.set_name ("tab button");
+
 	build_edit_mode_menu();
 	build_zoom_focus_menu();
 	build_track_count_menu();
@@ -708,6 +737,14 @@ Editor::Editor ()
 	ARDOUR_UI::instance()->ActionsReady.connect_same_thread (*this, std::bind (&Editor::initialize_ruler_actions, this));
 
 	RegionView::RegionViewGoingAway.connect (*this, invalidator (*this),  std::bind (&Editor::catch_vanishing_regionview, this, _1), gui_context());
+
+	/* keep track of the track context menu state
+	 * NOTE: we use signal_selection_done instead of signal_hide
+	 * because the latter emits before the menu action callback
+	 */
+	track_context_menu.signal_selection_done().connect ([this]() { in_track_context_menu = false;});
+	track_selection_context_menu.signal_selection_done().connect ([this]() { in_track_context_menu = false;});
+	track_region_context_menu.signal_selection_done().connect ([this]() { in_track_context_menu = false;});
 
 	/* nudge stuff */
 
@@ -748,7 +785,6 @@ Editor::Editor ()
 	TimeAxisView::CatchDeletion.connect (*this, invalidator (*this), std::bind (&Editor::timeaxisview_deleted, this, _1), gui_context());
 
 	_ignore_region_action = false;
-	_last_region_menu_was_main = false;
 
 	_show_marker_lines = false;
 
@@ -909,10 +945,6 @@ Editor::catch_vanishing_regionview (RegionView *rv)
 	if (entered_regionview == rv) {
 		set_entered_regionview (0);
 	}
-
-	if (!_all_region_actions_sensitized) {
-		sensitize_all_region_actions (true);
-	}
 }
 
 void
@@ -932,17 +964,20 @@ Editor::set_entered_regionview (RegionView* rv)
 		entered_regionview->entered ();
 	}
 
-	if (!_all_region_actions_sensitized && _last_region_menu_was_main) {
-		/* This RegionView entry might have changed what region actions
-		   are allowed, so sensitize them all in case a key is pressed.
-		*/
-		sensitize_all_region_actions (true);
+	sensitize_the_right_region_actions (false);
+
+	if (rv) {
+		set_entered_track (&rv->get_time_axis_view());
 	}
 }
 
 void
 Editor::set_entered_track (TimeAxisView* tav)
 {
+	if (entered_track == tav) {
+		return;
+	}
+
 	if (entered_track) {
 		entered_track->exited ();
 	}
@@ -1253,6 +1288,7 @@ Editor::set_session (Session *t)
 	_application_bar.set_session (_session);
 	nudge_clock->set_session (_session);
 	_summary->set_session (_session);
+	_vsummary->set_session (_session);
 	_group_tabs->set_session (_session);
 	_route_groups->set_session (_session);
 	_regions->set_session (_session);
@@ -1624,9 +1660,8 @@ Editor::popup_track_context_menu (int button, int32_t time, ItemType item_type, 
 	   in the menu.
 	*/
 	sensitize_the_right_region_actions (false);
-	_last_region_menu_was_main = false;
 
-	menu->signal_hide().connect (sigc::bind (sigc::mem_fun (*this, &Editor::sensitize_all_region_actions), true));
+	in_track_context_menu = true;
 	menu->popup (button, time);
 }
 
@@ -3989,6 +4024,7 @@ Editor::visual_changer (const VisualChange& vc)
 
 	_region_peak_cursor->hide ();
 	_summary->set_overlays_dirty ();
+	_vsummary->set_overlays_dirty();
 }
 
 void
@@ -4027,7 +4063,9 @@ Editor::_get_preferred_edit_position (EditIgnoreOption ignore, bool from_context
 	if (from_outside_canvas && (ep == EditAtMouse)) {
 		ep = EditAtPlayhead;
 	} else if (from_context_menu && (ep == EditAtMouse)) {
-		return timepos_t (canvas_event_sample (&context_click_event, 0, 0));
+		where = timepos_t (canvas_event_sample (&context_click_event, 0, 0));
+		snap_to (where);
+		return where;
 	}
 
 	if (entered_marker) {
@@ -4072,13 +4110,20 @@ Editor::_get_preferred_edit_position (EditIgnoreOption ignore, bool from_context
 				break;
 			}
 		}
-		/* fallthrough */
+		[[fallthrough]];
 
 	default:
 	case EditAtMouse:
 		if (!mouse_sample (ms, ignored)) {
-			/* XXX not right but what can we do ? */
-			return timepos_t ();
+			if (in_track_context_menu) {
+				/* we are in a context menu action that didn't set from_context_menu */
+				where = timepos_t (canvas_event_sample (&context_click_event, 0, 0));
+				snap_to (where);
+				break;
+			} else {
+				/* XXX not right but what can we do ? */
+				return timepos_t ();
+			}
 		}
 		where = timepos_t (ms);
 		snap_to (where);
@@ -4711,7 +4756,30 @@ Editor::add_stripables (StripableList& sl)
 	std::shared_ptr<Route> r;
 	TrackViewList new_selection;
 	bool changed = false;
-	bool from_scratch = (track_views.size() == 0);
+	int32_t real_routes = 0;
+
+	/* Count the number of "normal" tracks & busses */
+
+	{
+		std::shared_ptr<RouteList const> rl (_session->get_routes());
+
+		for (auto const & r : *rl) {
+			if (r->is_normal_route()) {
+				real_routes++;
+			}
+		}
+	}
+
+	/* Session::get_routes() will include the ones we just added */
+
+	for (auto & s : sl) {
+		if (s->is_normal_route()) {
+			real_routes--;
+		}
+	}
+
+	bool from_scratch = (real_routes <= 0);
+	bool initial_selection = (from_scratch || _no_not_select_reimported_tracks);
 
 	sl.sort (Stripable::Sorter());
 
@@ -4752,7 +4820,11 @@ Editor::add_stripables (StripableList& sl)
 			}
 
 			track_views.push_back (rtv);
-			new_selection.push_back (rtv);
+			if (!initial_selection || new_selection.empty()) {
+				if (r->is_normal_route()) {
+					new_selection.push_back (rtv);
+				}
+			}
 
 			rtv->effective_gain_display ();
 
@@ -4771,7 +4843,7 @@ Editor::add_stripables (StripableList& sl)
 	 * than just VCAs
 	 */
 
-	if (!from_scratch && !_no_not_select_reimported_tracks && !new_selection.empty()) {
+	if (!new_selection.empty() && !ARDOUR_UI::instance()->loading_session ()) {
 		selection->set (new_selection);
 		begin_selection_op_history();
 	}
@@ -5078,6 +5150,7 @@ Editor::redisplay_track_views ()
 	}
 
 	_summary->set_background_dirty();
+	_vsummary->set_background_dirty();
 	_group_tabs->set_dirty ();
 
 	return false;
@@ -5600,6 +5673,10 @@ Editor::ui_parameter_changed (string parameter)
 		_track_canvas->request_redraw (_track_canvas->visible_area());
 	} else if (parameter == "show-selection-marker") {
 		update_ruler_visibility ();
+	} else if (parameter == "use-cross-cursor") {
+		maybe_enable_cross_cursor ();
+	} else if (parameter == "show-region-gain") {
+		set_gain_envelope_visibility ();
 	}
 }
 
@@ -5633,6 +5710,7 @@ Editor::use_own_window (bool and_fill_it)
 
 	/* re-hide stuff if necessary */
 	parameter_changed ("show-summary");
+	parameter_changed ("show-vertical-summary");
 	parameter_changed ("show-group-tabs");
 	parameter_changed ("show-zoom-tools");
 
@@ -5869,3 +5947,4 @@ Editor::toggle_main ()
 	}
 #endif
 }
+

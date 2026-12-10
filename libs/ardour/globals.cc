@@ -659,6 +659,7 @@ ARDOUR::init (bool try_optimization, const char* localedir, bool with_gui)
 	PresentationInfo::make_property_quarks ();
 	TransportMaster::make_property_quarks ();
 	Trigger::make_property_quarks ();
+	ScaleProvider::make_property_quarks ();
 
 	/* this is a useful ready to use PropertyChange that many
 	   things need to check. This avoids having to compose
@@ -1045,6 +1046,7 @@ ARDOUR::get_available_sync_options ()
 	ret.push_back (MTC);
 	ret.push_back (MIDIClock);
 	ret.push_back (LTC);
+	ret.push_back (WallClock);
 
 	return ret;
 }
@@ -1151,3 +1153,8 @@ ARDOUR::AnyTime::str() const
 	return ss.str ();
 }
 
+void
+ARDOUR::surface_callback (bool only_once, SurfaceCallbackType type, void* arg)
+{
+	ControlProtocolManager::instance().do_surface_callback (only_once, type, arg);
+}

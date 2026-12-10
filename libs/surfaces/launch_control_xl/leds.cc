@@ -19,6 +19,10 @@
 
 #include <algorithm>
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "launch_control_xl.h"
 #include "pbd/compose.h"
 #include "pbd/convert.h"

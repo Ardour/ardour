@@ -2057,12 +2057,12 @@ PluginManager::vst3_refresh (bool cache_only)
 	}
 
 #ifdef __APPLE__
-	vst3_discover_from_path ("~/Library/Audio/Plug-Ins/VST3:/Library/Audio/Plug-Ins/VST3", cache_only);
+	vst3_discover_from_path ("~/Library/Audio/Plug-Ins/VST3:/Library/Audio/Plug-Ins/VST3:/Network/Library/Audio/Plug-ins/VST3", cache_only);
 #elif defined PLATFORM_WINDOWS
 	std::string prog = PBD::get_win_special_folder_path (CSIDL_PROGRAM_FILES);
 	vst3_discover_from_path (Glib::build_filename (prog, "Common Files", "VST3"), cache_only);
 #else
-	vst3_discover_from_path ("~/.vst3:/usr/local/lib/vst3:/usr/lib/vst3", cache_only);
+	vst3_discover_from_path ("~/.vst3:/usr/lib64/vst3:/usr/lib/vst3:/usr/local/lib64/vst3:/usr/local/lib/vst3", cache_only);
 #endif
 }
 
@@ -2082,9 +2082,14 @@ PluginManager::vst3_discover_from_path (string const& path, bool cache_only)
 
 	DEBUG_TRACE (DEBUG::PluginManager, string_compose ("VST3: search along: [%1]\n", paths.to_string ()));
 
-	vector<string> plugin_objects;
+	vector<string> plugin_paths;
 
-	find_paths_matching_filter (plugin_objects, paths, vst3_filter, 0, false, true, true);
+	find_paths_matching_filter (plugin_paths, paths, vst3_filter, 0, false, true, true);
+
+	std::set<string> plugin_objects;
+	for (auto const& path : plugin_paths) {
+		plugin_objects.insert (PBD::canonical_path (path));
+	}
 
 #ifndef PLATFORM_WINDOWS
 	std::regex win_vst_regex ("Contents/\\w+-win/");

@@ -31,6 +31,7 @@
 #include "gtkmm2ext/utils.h"
 #include "widgets/tooltips.h"
 
+#include "ardour_message.h"
 #include "gui_thread.h"
 #include "public_editor.h"
 #include "mixer_ui.h"
@@ -330,6 +331,15 @@ VCATimeAxisView::automation_click (GdkEventButton* ev)
 bool
 VCATimeAxisView::drop_release (GdkEventButton*)
 {
+
+	ArdourMessageDialog md (_("Are you sure you want to\ndisassociate this VCA?"), false, MESSAGE_QUESTION, BUTTONS_YES_NO);
+	md.set_title (_("Drop VCA Assignment"));
+	md.set_secondary_text (_("Removing the VCA assignment will apply any VCA fader and mute automation to the currently assigned tracks and busses."));
+
+	if (md.run () != RESPONSE_YES) {
+		return true;
+	}
+
 	_vca->Drop (); /* EMIT SIGNAL */
 
 	return true;
@@ -350,7 +360,7 @@ VCATimeAxisView::stripable () const
 Gdk::Color
 VCATimeAxisView::color () const
 {
-	return Gtkmm2ext::gdk_color_from_rgb (_vca->presentation_info().color ());
+	return Gtkmm2ext::gdk_color_from_rgba (_vca->presentation_info().color ());
 }
 
 void
@@ -497,7 +507,7 @@ VCATimeAxisView::build_automation_action_menu (bool for_selection)
 	}
 
 	if (trim_track) {
-		items.push_back (CheckMenuElem (_("Trim"), sigc::mem_fun (*this, &VCATimeAxisView::update_trim_track_visibility)));
+		items.push_back (CheckMenuElem (S_("Gain|Trim"), sigc::mem_fun (*this, &VCATimeAxisView::update_trim_track_visibility)));
 		trim_automation_item = dynamic_cast<Gtk::CheckMenuItem*> (&items.back ());
 		trim_automation_item->set_active (string_to<bool>(trim_track->gui_property ("visible")));
 

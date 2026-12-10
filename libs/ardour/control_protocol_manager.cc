@@ -24,10 +24,6 @@
 #ifdef HAVE_USB
 #include "pbd/pthread_utils.h"
 
-#ifdef COMPILER_MSVC
-#define _WINSOCKAPI_
-#endif
-
 #include <libusb.h>
 /* ControlProtocolManager is a singleton, so we can use static
  * here. This has the advantage that libusb.h does not need
@@ -46,9 +42,11 @@ static bool                           _hotplug_thread_run = false;
 
 #include "pbd/compose.h"
 #include "pbd/error.h"
+#include "pbd/failed_constructor.h"
 #include "pbd/file_utils.h"
 
 #include "control_protocol/control_protocol.h"
+#include "control_protocol/types_convert.h"
 
 #include "ardour/control_protocol_manager.h"
 #include "ardour/debug.h"
@@ -63,10 +61,127 @@ using namespace PBD;
 
 #include "pbd/i18n.h"
 
-ControlProtocolManager* ControlProtocolManager::_instance       = 0;
+ControlProtocolManager* ControlProtocolManager::_instance       = nullptr;
 const string            ControlProtocolManager::state_node_name = X_("ControlProtocols");
 
 PBD::Signal<void (StripableNotificationListPtr)> ControlProtocolManager::StripableSelectionChanged;
+
+/*
+ *  Control Protocol lifecycle/lifetime management:
+ *
+ * The ControlProtocolManager object is a singleton that is created upon demand,
+ * and persists until program termination.
+ *
+ * Modules (shared libs/DLLs) are discovered during global initialization of
+ * libardour (ARDOUR::init()), via
+ * ControlProtocolManager::discover_control_protocols(). This finds the files, and
+ * creates a ControlProtocolInfo object for each file, along with finding and
+ * calling the function in the module that provides the ControlProtocolDescriptor.
+ *
+ * The list of ControlProtocolInfo objects is not changed from that point on,
+ * until program termination.
+ *
+ * ControlProtocolInfo objects provide add_instance(), remove_instance() and
+ * remove_all_instances() methods. The first two are used to instantiate and
+ * activate an instance of a ControlProtocol object via the function pointers
+ * provided by a given module's descriptor. They also provide ::set_state() and
+ * ::get_state(). These two different aspects of the API are used as follows:
+ *
+ * 1. During application startup, no instances of any control protocls are
+ * created. However, global state will be deserialized from the config file, and
+ * is passed to the ControlProtocolManager where a copy is and retained.
+ *
+ * 2. As a session is loaded, if it has any state related to control protocols
+ * (i.e. is not a new session), this will be passed to the ControlProtocolManager,
+ * replacing the global state previously provided (which is deleted).
+ *
+ * 3. At the completion of session loading, ControlProtocolManager::use_state()
+ * will be called, which will make appropriate calls to each ControlProtocolInfo's
+ * ::set_state() method, using the retained state from either #1 or #2 above. This
+ * may instantiate/activate instances of various control protocols (or may do nothing).
+ *
+ * 4. During the lifetime of a session, the user may manually activate or
+ * deactivate certain control protocols. Doing do will use the ::add_instance()
+ * and ::remove_instance() methods.
+ *
+ * 5. The user may also connect hardware that has associated control surface
+ * support. This will lead to calls to ControlProtocolManager's
+ * ::probe_usb_control_protocols() and ::probe_midi_control_protocols() methods,
+ * which will in turn give ControlProtocolInfo objects that opportunity to
+ * automatically instantiate the relevant instances of their module.
+ *
+ * 6. A call to each of these discovery mechanisms will also be made after
+ * ::use_state() has been called, to pick up any hardware that has been collected
+ * since the last time ControlProtocolManager::set_state() was saved to disk.
+ *
+ * 7. After the combination of ::use_state() and the discovery calls has been made
+ * (i.e. near the end of session loading). ControlProtocolManager::get_state() may
+ * be called to save the current state to the global config file. This will not
+ * override the state saved with the session, but will be used when creating new
+ * sessions in the future.
+ *
+ * When a session is destroyed, it tells the ControlProtocolManager to remove all
+ * instances, which iterates over the list of ControlProtocolInfo objects and
+ * makes the same request of them (deactivating and the destroying each instance
+ * created from the module represented by that object).
+ *
+ * Thus, in the period between session destruction and reloading (should that
+ * occur), the ControlProtocolManager retains a list of ControlProtocolInfo
+ * objects which described the modules found at startup, but there are no
+ * instances of any control protocols.
+ *
+ * The reason for this ordering is as follows: we cannot create most control
+ * protocol instances until it is possible to create ports, and the set of control
+ * surfaces that is enabled while a session is loaded is considered to be a
+ * per-session setting. Consequently, we cannot instantiate control protocols
+ * until the session is loaded and the engine is running, so that we have (a)
+ * state (either from the global config file for new sessions, or the session file
+ * for existing sessions) (b) the ability to create ports.
+ *
+ * However, since we can also stop and restart the engine at arbitrary times, we
+ * also need to repeat the calls to ::use_state() along with the discovery methods
+ * whenever the engine restarts (with a session loaded).
+ *
+ * THIS IS ACTUALLY MORE TRICKY THAN IT LOOKS, because port names for the same
+ * hardware may change across engine starts (different engine, or other
+ * things). We sort of just want to do "reestablish" connections and nothing more,
+ * but that may not work.
+ */
+
+std::ostream&
+operator<< (std::ostream& ostr, CPDeviceIdentifier const & cpid)
+{
+	return ostr << cpid.to_string();
+}
+
+std::string
+CPDeviceIdentifier::to_string() const {
+	return device_name + " by " + manufacturer + " using " + protocol_name;
+}
+
+XMLNode&
+CPDeviceIdentifier::get_state () const
+{
+	XMLNode* root = new XMLNode ("CPDevice");
+	root->set_property (X_("protocol-name"), protocol_name);
+	root->set_property (X_("manufacturer"), manufacturer);
+	root->set_property (X_("device-name"), device_name);
+	return *root;
+}
+
+int
+CPDeviceIdentifier::set_state (XMLNode const &node, int /* version */)
+{
+	node.get_property (X_("protocol-name"), protocol_name);
+	node.get_property (X_("manufacturer"), manufacturer);
+	node.get_property (X_("device-name"), device_name);
+	return 0;
+}
+
+CPDeviceIdentifier::CPDeviceIdentifier (XMLNode const & node)
+{
+	set_state (node, 0);
+}
 
 #ifdef HAVE_USB
 static int
@@ -95,48 +210,261 @@ usb_hotplug_thread (void* user_data)
 }
 #endif
 
+ControlProtocolInfo::ControlProtocolInfo (std::string const & pathstr)
+	: descriptor (get_descriptor (pathstr))
+	, session (nullptr)
+	, path (pathstr)
+{
+	if (!descriptor) {
+		throw failed_constructor ();
+	}
+
+	name = descriptor->name;
+
+	DEBUG_TRACE (DEBUG::ControlProtocols, string_compose ("created new CPI for %1 @ %2\n", name, path));
+}
+
 ControlProtocolInfo::~ControlProtocolInfo ()
 {
-	if (protocol && descriptor) {
-		descriptor->destroy (protocol);
-		protocol = 0;
-	}
+	std::vector<uint32_t> ignored;
+	bool also_ignored;
 
-	delete state;
-	state = 0;
+	ignored.assign (CreateSession + 1, 0);
+	remove_all_instances (ignored, also_ignored);
 
 	if (descriptor) {
-		delete (Glib::Module*)descriptor->module;
-		descriptor = 0;
+		delete (Glib::Module*) descriptor->module;
+		/* cpi->descriptor is now inaccessible since dlclose() or equivalent
+		 * has been performed, and the descriptor is (or could be) a static
+		 * object made accessible by dlopen().
+		 */
+		descriptor = nullptr;
 	}
+
 #ifdef HAVE_USB
 	assert (!_hotplug_thread_run);
 #endif
 }
 
+ControlProtocolDescriptor*
+ControlProtocolInfo::get_descriptor (string path)
+{
+	Glib::Module*              module     = new Glib::Module (path);
+	ControlProtocolDescriptor* descriptor = 0;
+	ControlProtocolDescriptor* (*dfunc) (void);
+	void* func = 0;
+
+	if (!(*module)) {
+		error << string_compose (_("ControlProtocolInfo: cannot load module \"%1\" (%2)"), path, Glib::Module::get_last_error ()) << endmsg;
+		delete module;
+		return nullptr;
+	}
+
+	if (!module->get_symbol ("protocol_descriptor", func)) {
+		error << string_compose (_("ControlProtocolInfo: module \"%1\" has no descriptor function."), path) << endmsg;
+		error << Glib::Module::get_last_error () << endmsg;
+		delete module;
+		return nullptr;
+	}
+
+	dfunc      = (ControlProtocolDescriptor * (*)(void)) func;
+	descriptor = dfunc ();
+
+	if (descriptor) {
+		descriptor->module = (void*) module;
+	} else {
+		delete module;
+	}
+
+	return descriptor;
+}
+
+std::vector<CPDeviceIdentifier>
+ControlProtocolInfo::active_devices () const
+{
+	std::vector<CPDeviceIdentifier> devices;
+	PBD::RWLock::ReaderLock lm (instance_lock);
+
+	for (auto const & instance : instances) {
+		devices.push_back (instance->device_identifier());
+	}
+
+	return devices;
+}
+
+ControlProtocol*
+ControlProtocolInfo::get_instance (CPDeviceIdentifier const & cpdi)
+{
+	PBD::RWLock::ReaderLock lm (instance_lock);
+
+	if (instances.empty()) {
+		return nullptr;
+	}
+
+	for (auto & inst : instances) {
+		if (inst->device_name() == cpdi.device_name) {
+			return inst;
+		}
+	}
+
+	return nullptr;
+}
+
+ControlProtocol*
+ControlProtocolInfo::add_instance (Session& session, CPDeviceIdentifier const & cpdi)
+{
+	ControlProtocol* cp = descriptor->initialize (&session, cpdi);
+
+	if (cp) {
+		PBD::RWLock::WriterLock lm (instance_lock);
+		instances.push_back (cp);
+	}
+
+	return cp;
+}
+
+bool
+ControlProtocolInfo::remove_instance (CPDeviceIdentifier const & cpdi, std::vector<uint32_t>& supported_surface_callbacks, bool& ssc_change)
+{
+	PBD::RWLock::WriterLock lm (instance_lock);
+	ControlProtocol* to_be_deleted = nullptr;
+
+	for (auto ii = instances.begin(); ii != instances.end(); ++ii) {
+		if ((*ii)->device_identifier() == cpdi) {
+
+
+			if ((*ii)->surface_callback) {
+				std::vector<SurfaceCallbackType> stcs = (*ii)->supported_surface_callbacks ();
+				if (!stcs.empty()) {
+					for (auto stc : stcs) {
+						if (supported_surface_callbacks[stc]) {
+							supported_surface_callbacks[stc]--;
+						}
+					}
+					ssc_change = true;
+				}
+			}
+
+			to_be_deleted = *ii;
+			instances.erase (ii);
+			break;
+		}
+	}
+
+	if (!to_be_deleted) {
+		return false;
+	}
+
+	descriptor->destroy (to_be_deleted);
+	return true;
+}
+
+std::vector<CPDeviceIdentifier>
+ControlProtocolInfo::remove_all_instances (std::vector<uint32_t>& supported_surface_callbacks, bool& ssc_change)
+{
+	std::vector<ControlProtocol*> to_be_deleted;
+	std::vector<CPDeviceIdentifier> cpdis;
+
+	{
+		PBD::RWLock::ReaderLock lm (instance_lock);
+
+		for (auto & inst : instances) {
+			std::vector<SurfaceCallbackType> stcs = inst->supported_surface_callbacks ();
+			if (!stcs.empty()) {
+				for (auto stc : stcs) {
+					if (supported_surface_callbacks[stc]) {
+						supported_surface_callbacks[stc]--;
+						ssc_change = true;
+					}
+				}
+			}
+		}
+
+		to_be_deleted = instances;
+		instances.clear ();
+	}
+
+	for (auto & inst : to_be_deleted) {
+		cpdis.push_back (inst->device_identifier());
+		descriptor->destroy (inst);
+		/* instance is deleted by descriptor interface */
+	}
+
+	return cpdis;
+}
+
 bool
 ControlProtocolInfo::active () const
 {
-	return protocol && protocol->active ();
+	PBD::RWLock::ReaderLock lm (instance_lock);
+	return !instances.empty();
 }
 
-ControlProtocolManager::ControlProtocolManager ()
+
+std::vector<CPDeviceIdentifier>
+ControlProtocolInfo::enumerate_device_models () const
 {
+	if (descriptor) {
+		return descriptor->enumerate ();
+	}
+
+	return std::vector<CPDeviceIdentifier>();
+}
+
+bool
+ControlProtocolInfo::is_active (CPDeviceIdentifier const & cpdi)
+{
+	PBD::RWLock::ReaderLock lm (instance_lock);
+
+	for (auto const & inst : instances) {
+		if (inst->device_name() == cpdi.device_name && inst->active()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void
+ControlProtocolInfo::midi_connectivity_established (bool yn)
+{
+	PBD::RWLock::ReaderLock lm (instance_lock);
+
+	for (auto & instance : instances) {
+		instance->midi_connectivity_established (yn);
+	}
+}
+
+void
+ControlProtocolInfo::stripable_selection_changed (StripableNotificationListPtr sp)
+{
+	PBD::RWLock::ReaderLock lm (instance_lock);
+
+	for (auto & instance : instances) {
+		instance->stripable_selection_changed ();
+	}
+}
+
+void
+ControlProtocolInfo::set_session (Session& s)
+{
+	session = &s;
+}
+
+/* -------------------- */
+
+ControlProtocolManager::ControlProtocolManager ()
+	: pending_state (nullptr)
+{
+	/* enum used here must be the highest SurfaceCallbackType */
+	_supported_surface_callbacks.assign (CreateSession + 1, 0);
 }
 
 ControlProtocolManager::~ControlProtocolManager ()
 {
 	PBD::RWLock::WriterLock lm (_protocols_lock);
 
-	for (auto const& p : _control_protocols) {
-		delete p;
-	}
-
-	_control_protocols.clear ();
-
-	for (auto const& p : _control_protocol_info) {
-		p->protocol = 0; // protocol was already destroyed above.
-		delete p;
+	for (auto const & cpi : _control_protocol_info) {
+		delete cpi;
 	}
 
 	_control_protocol_info.clear ();
@@ -162,24 +490,10 @@ ControlProtocolManager::set_session (Session* s)
 		return;
 	}
 
-	for (auto const& p : _control_protocol_info) {
-		if (p->requested) {
-			(void)activate (*p);
-		}
-	}
-
-	CoreSelection::StripableAutomationControls sac;
-	_session->selection ().get_stripables (sac);
-
-	if (!sac.empty ()) {
-		StripableNotificationListPtr v (new StripableNotificationList);
-		for (CoreSelection::StripableAutomationControls::iterator i = sac.begin (); i != sac.end (); ++i) {
-			if ((*i).stripable) {
-				v->push_back (std::weak_ptr<Stripable> ((*i).stripable));
-			}
-		}
-		if (!v->empty ()) {
-			StripableSelectionChanged (v); /* EMIT SIGNAL */
+	{
+		PBD::RWLock::ReaderLock lm (_protocols_lock);
+		for (auto const & cpi : _control_protocol_info) {
+			cpi->set_session (*s);
 		}
 	}
 
@@ -203,61 +517,127 @@ ControlProtocolManager::set_session (Session* s)
 #endif
 }
 
-int
-ControlProtocolManager::activate (ControlProtocolInfo& cpi)
+CPRequestedStatus
+ControlProtocolManager::requested_status (CPDeviceIdentifier const & cpdi) const
 {
-	PBD::RWLock::WriterLock lm (_protocols_lock);
-	ControlProtocol*        cp;
-
-	if (cpi.protocol && cpi.protocol->active ()) {
-		return 0;
+	for (auto const & [cp,status] : _devices) {
+		if (cp == cpdi) {
+			return status.requested_status;
+		}
 	}
 
-	cpi.requested = true;
+	return Unrequested;
+}
 
-	if ((cp = instantiate (cpi)) == 0) {
-		return -1;
+void
+ControlProtocolManager::set_requested_status (CPDeviceIdentifier const & cpdi, CPRequestedStatus status)
+{
+	for (auto iter = _devices.begin(); iter != _devices.end(); ++iter) {
+		if (iter->first == cpdi) {
+			iter->second.requested_status = status;
+			return;
+		}
+	}
+}
+
+std::list<CPDeviceIdentifier>
+ControlProtocolManager::devices() const
+{
+	std::list<CPDeviceIdentifier> devs;
+
+	for (auto const & [cpdi,status] : _devices) {
+		devs.push_back (cpdi);
 	}
 
-	/* we split the set_state() and set_active() operations so that
-	   protocols that need state to configure themselves (e.g. "What device
-	   is connected, or supposed to be connected?") can get it before
-	   actually starting any interaction.
-	*/
+	return devs;
+}
 
-	if (cpi.state) {
-		/* force this by tweaking the internals of the state
-		 * XMLNode. Ugh.
-		 */
-		cp->set_state (*cpi.state, Stateful::loading_state_version);
+int
+ControlProtocolManager::activate (bool detected, CPDeviceIdentifier const & cpdi)
+{
+	assert (_session);
+
+	ControlProtocolInfo* cpi = cpi_by_name (cpdi.protocol_name);
+	assert (cpi);
+	ControlProtocol*  cp = nullptr;
+	bool was_active = false;
+
+	if ((cp = cpi->get_instance (cpdi)) == nullptr) {
+		if ((cp = cpi->add_instance (*_session, cpdi)) == nullptr) {
+			return -1;
+		}
 	} else {
-		/* guarantee a call to
-		   set_state() whether we have
-		   existing state or not
-		*/
-		cp->set_state (XMLNode (""), Stateful::loading_state_version);
+		was_active = cp->active();
 	}
 
-	if (cp->set_active (true)) {
-		error << string_compose (_("Control protocol support for %1 failed to activate"), cpi.name) << endmsg;
-		teardown (cpi, false);
+	cp->set_active (true);
+
+	if (!cp->active()) {
+
+		/* This handles a failure case, so do not update ssc info */
+		bool also_ignored = false;
+		std::vector<uint32_t> ignored;
+		ignored.assign (CreateSession + 1, 0);
+		cpi->remove_instance (cpdi, ignored, also_ignored);
+
+	} else if (!was_active) {
+
+		if (!detected) {
+			/* this was a user request, update our CPDeviceIdentifier record */
+			set_requested_status (cpdi, RequestedOn);
+		}
+
+
+		if (cp->surface_callback) {
+			std::vector<SurfaceCallbackType> stcs = cp->supported_surface_callbacks ();
+			if (!stcs.empty()) {
+				for (auto stc : stcs) {
+					_supported_surface_callbacks[stc]++;
+				}
+				SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
+			}
+		}
+
+		ProtocolStatusChange (cpdi, true);
 	}
 
 	return 0;
 }
 
 int
-ControlProtocolManager::deactivate (ControlProtocolInfo& cpi)
+ControlProtocolManager::deactivate (bool detected, CPDeviceIdentifier const & cpdi)
 {
-	cpi.requested = false;
-	return teardown (cpi, true);
+	ControlProtocolInfo* cpi = cpi_by_name (cpdi.protocol_name);
+
+	if (!detected) {
+		/* this was a user request, update our CPDeviceIdentifier record */
+		set_requested_status (cpdi, RequestedOff);
+	}
+
+	/* Do not call ::set_active (false) ... for some reason this behavior
+	 * evolved over a long period, and many surfaces break if this is
+	 * done. Just destroy the instance.
+	 */
+
+	bool ssc_change = false;
+
+	cpi->remove_instance (cpdi, _supported_surface_callbacks, ssc_change);
+
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange(); /* EMIT SIGNAL */
+	}
+
+	ProtocolStatusChange (cpdi, false); /* EMIT SIGNAL */
+
+	return 0;
 }
+
 
 void
 ControlProtocolManager::session_going_away ()
 {
 	SessionHandlePtr::session_going_away ();
-	/* Session::destroy() will explicitly call drop_protocols() so we don't
+	/* Session::destroy() will explicitly call disestablish so we don't
 	 * have to worry about that here.
 	 */
 }
@@ -269,132 +649,46 @@ ControlProtocolManager::drop_protocols ()
 	 * before the process cycle stops and ports vanish.
 	 */
 
+	std::cerr << "Drop protoocls\n";
+
 	PBD::RWLock::WriterLock lm (_protocols_lock);
+	bool ssc_change = false;
 
-	for (auto const& p : _control_protocol_info) {
-		// mark existing protocols as requested
-		// otherwise the ControlProtocol instances are not recreated in set_session
-		if (p->protocol) {
-			p->requested = true;
-			p->protocol  = 0;
-			ProtocolStatusChange (p); /* EMIT SIGNAL */
-		}
+	for (auto const& cpi : _control_protocol_info) {
+		(void) cpi->remove_all_instances (_supported_surface_callbacks, ssc_change);
 	}
 
-	for (auto const& p : _control_protocols) {
-		delete p;
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
 	}
 
-	_control_protocols.clear ();
-}
-
-ControlProtocol*
-ControlProtocolManager::instantiate (ControlProtocolInfo& cpi)
-{
-	/* CALLER MUST HOLD LOCK */
-
-	if (_session == 0) {
-		return 0;
-	}
-
-	if (!cpi.descriptor) {
-		cpi.descriptor = get_descriptor (cpi.path);
-	}
-
-	DEBUG_TRACE (DEBUG::ControlProtocols, string_compose ("instantiating %1\n", cpi.name));
-
-	if (cpi.descriptor == 0) {
-		error << string_compose (_("control protocol name \"%1\" has no descriptor"), cpi.name) << endmsg;
-		return 0;
-	}
-
-	DEBUG_TRACE (DEBUG::ControlProtocols, string_compose ("initializing %1\n", cpi.name));
-
-	if ((cpi.protocol = cpi.descriptor->initialize (_session)) == 0) {
-		error << string_compose (_("control protocol name \"%1\" could not be initialized"), cpi.name) << endmsg;
-		return 0;
-	}
-
-	_control_protocols.push_back (cpi.protocol);
-
-	ProtocolStatusChange (&cpi);
-
-	return cpi.protocol;
-}
-
-int
-ControlProtocolManager::teardown (ControlProtocolInfo& cpi, bool lock_required)
-{
-	if (!cpi.protocol) {
-		/* we could still have a descriptor even if the protocol was
-		   never instantiated. Close the associated module (shared
-		   object/DLL) and make sure we forget about it.
-		*/
-
-		if (cpi.descriptor) {
-			cerr << "Closing descriptor for CPI anyway\n";
-			delete (Glib::Module*)cpi.descriptor->module;
-			cpi.descriptor = 0;
-		}
-
-		return 0;
-	}
-
-	if (!cpi.descriptor) {
-		return 0;
-	}
-
-	/* save current state */
-
-	delete cpi.state;
-	cpi.state = new XMLNode (cpi.protocol->get_state ());
-	cpi.state->set_property (X_("active"), false);
-
-	cpi.descriptor->destroy (cpi.protocol);
-
-	PBD::RWLock::WriterLock lm (_protocols_lock, PBD::RWLock::NotLock);
-	if (lock_required) {
-		/* the lock is required when the protocol is torn down by a user from the GUI. */
-		lm.acquire ();
-	}
-
-	list<ControlProtocol*>::iterator p = find (_control_protocols.begin (), _control_protocols.end (), cpi.protocol);
-	if (p != _control_protocols.end ()) {
-		_control_protocols.erase (p);
-	} else {
-		cerr << "Programming error: ControlProtocolManager::teardown() called for " << cpi.name << ", but it was not found in control_protocols" << endl;
-	}
-
-	if (lock_required) {
-		lm.release ();
-	}
-
-	cpi.protocol = 0;
-	delete (Glib::Module*)cpi.descriptor->module;
-	/* cpi->descriptor is now inaccessible since dlclose() or equivalent
-	 * has been performed, and the descriptor is (or could be) a static
-	 * object made accessible by dlopen().
+	/* Unlike ::remove_all_instances(), there's no ProtocolStatusChange
+	 * signal here
 	 */
-	cpi.descriptor = 0;
-
-	ProtocolStatusChange (&cpi);
-
-	return 0;
 }
 
-struct ControlProtocolOrderByName {
-	bool operator() (ControlProtocolInfo* const& a, ControlProtocolInfo* const& b) const
-	{
-		return a->name < b->name;
+void
+ControlProtocolManager::remove_all_instances (ControlProtocolInfo& cpi)
+{
+	bool ssc_change = false;
+
+	std::vector<CPDeviceIdentifier> instances (cpi.remove_all_instances (_supported_surface_callbacks, ssc_change));
+
+	if (ssc_change) {
+		SupportedSurfaceCallbackChange (); /* EMIT SIGNAL */
 	}
-};
+
+	for (auto const & cpid : instances) {
+		ProtocolStatusChange (cpid, false); /* EMIT SIGNAL */
+	}
+}
 
 void
 ControlProtocolManager::discover_control_protocols ()
 {
 	vector<std::string> cp_modules;
 
-#ifdef COMPILER_MSVC
+#if defined COMPILER_MSVC && !defined WAF_BUILD
 	/**
 	 * Different build targets (Debug / Release etc) use different versions
 	 * of the 'C' runtime (which can't be 'mixed & matched'). Therefore, in
@@ -427,155 +721,142 @@ ControlProtocolManager::discover_control_protocols ()
 	                             dylib_extension_pattern);
 
 	DEBUG_TRACE (DEBUG::ControlProtocols,
-	             string_compose (_("looking for control protocols in %1\n"), control_protocol_search_path ().to_string ()));
+	             string_compose (_("found %1 control protocols in %1\n"), cp_modules.size(), control_protocol_search_path ().to_string ()));
 
-	for (vector<std::string>::iterator i = cp_modules.begin (); i != cp_modules.end (); ++i) {
-		control_protocol_discover (*i);
-	}
+	{
+		PBD::RWLock::WriterLock lm (_protocols_lock);
+		for (auto const & module_path : cp_modules) {
 
-	ControlProtocolOrderByName cpn;
-	_control_protocol_info.sort (cpn);
-}
-
-int
-ControlProtocolManager::control_protocol_discover (string path)
-{
-	ControlProtocolDescriptor* descriptor;
 
 #ifdef __APPLE__
-	/* don't load OS X shared objects that are just symlinks to the real thing.
-	 */
+			/* don't load OS X shared objects that are just symlinks to the real thing.  */
 
-	if (path.find (".dylib") && Glib::file_test (path, Glib::FILE_TEST_IS_SYMLINK)) {
-		return 0;
-	}
+			if (module_path.find (".dylib") && Glib::file_test (module_path, Glib::FILE_TEST_IS_SYMLINK)) {
+				continue;
+			}
 #endif
 
-	if ((descriptor = get_descriptor (path)) != 0) {
-		if (descriptor->available && !descriptor->available ()) {
-			warning << string_compose (_("Control protocol %1 not usable"), descriptor->name) << endmsg;
-			delete (Glib::Module*)descriptor->module;
-		} else {
-			ControlProtocolInfo* cpi = new ControlProtocolInfo ();
+			try {
+				ControlProtocolInfo* cpi = new ControlProtocolInfo (module_path);
+				_control_protocol_info.push_back (cpi);
 
-			cpi->descriptor = descriptor;
-			cpi->name       = descriptor->name;
-			cpi->path       = path;
-			cpi->protocol   = 0;
-			cpi->requested  = false;
-			cpi->automatic  = false;
-			cpi->state      = 0;
+				std::vector<CPDeviceIdentifier> supported = cpi->descriptor->enumerate ();
+				for (auto & device : supported) {
+					_devices.insert (std::make_pair (device, CPDeviceStatus()));
+				}
 
-			_control_protocol_info.push_back (cpi);
-
-			DEBUG_TRACE (DEBUG::ControlProtocols,
-			             string_compose (_("Control surface protocol discovered: \"%1\"\n"), cpi->name));
+			} catch (...) {
+				continue;
+			}
 		}
-	}
-
-	return 0;
-}
-
-ControlProtocolDescriptor*
-ControlProtocolManager::get_descriptor (string path)
-{
-	Glib::Module*              module     = new Glib::Module (path);
-	ControlProtocolDescriptor* descriptor = 0;
-	ControlProtocolDescriptor* (*dfunc) (void);
-	void* func = 0;
-
-	if (!(*module)) {
-		error << string_compose (_("ControlProtocolManager: cannot load module \"%1\" (%2)"), path, Glib::Module::get_last_error ()) << endmsg;
-		delete module;
-		return 0;
-	}
-
-	if (!module->get_symbol ("protocol_descriptor", func)) {
-		error << string_compose (_("ControlProtocolManager: module \"%1\" has no descriptor function."), path) << endmsg;
-		error << Glib::Module::get_last_error () << endmsg;
-		delete module;
-		return 0;
-	}
-
-	dfunc      = (ControlProtocolDescriptor * (*)(void)) func;
-	descriptor = dfunc ();
-
-	if (descriptor) {
-		descriptor->module = (void*)module;
-	} else {
-		delete module;
-	}
-
-	return descriptor;
-}
-
-void
-ControlProtocolManager::foreach_known_protocol (std::function<void (const ControlProtocolInfo*)> method)
-{
-	for (auto const& p : _control_protocol_info) {
-		method (p);
 	}
 }
 
 ControlProtocolInfo*
-ControlProtocolManager::cpi_by_name (string name)
+ControlProtocolManager::cpi_by_name (string name) const
 {
-	for (auto const& p : _control_protocol_info) {
-		if (name == p->name) {
-			return p;
+	PBD::RWLock::ReaderLock lm (_protocols_lock);
+
+	for (auto const& cpi : _control_protocol_info) {
+		if (name == cpi->name) {
+			return cpi;
 		}
 	}
+
+	return nullptr;
+}
+
+int
+ControlProtocolManager::set_state (const XMLNode& node, int)
+{
+	/* See comments on lifetime management at the top of this file to
+	   understand this.
+	*/
+
+	if (pending_state) {
+		delete pending_state;
+	}
+
+	pending_state = new XMLNode (node);
+
 	return 0;
 }
 
 int
-ControlProtocolManager::set_state (const XMLNode& node, int session_specific_state /* here: not version */)
+ControlProtocolManager::use_state ()
 {
-	XMLNodeList          clist;
-	XMLNodeConstIterator citer;
+	assert (_session);
+	assert (pending_state);
 
-	PBD::RWLock::WriterLock lm (_protocols_lock);
+	for (auto const & child : pending_state->children()) {
 
-	clist = node.children ();
+		if (child->name() == X_("Devices")) {
 
-	for (citer = clist.begin (); citer != clist.end (); ++citer) {
-		XMLNode const* child = *citer;
+			/* Gather all the requested devices in the serialized
+			 * state
+			 */
 
-		if (child->name () == X_("Protocol")) {
-			bool        active;
-			std::string name;
-			if (!child->get_property (X_("active"), active) ||
-			    !child->get_property (X_("name"), name)) {
-				continue;
+			std::map<CPDeviceIdentifier,CPRequestedStatus> private_status_map;
+
+			for (auto const & devnode : child->children()) {
+
+				CPDeviceIdentifier xml_cpdi (*devnode);
+				CPRequestedStatus rs;
+				devnode->get_property ("request-status", rs);
+				private_status_map.insert (std::make_pair (xml_cpdi, rs));
 			}
 
-			ControlProtocolInfo* cpi = cpi_by_name (name);
+			/* Now mark the requested status of all known devices
+			 * in our _devices map. This will prevent devices set
+			 * to RequestedOff from being auto-activated again as
+			 * port registration requests trigger automatic
+			 * detection. We could have used a flag, I suppose.
+			 */
 
-			if (cpi) {
-				DEBUG_TRACE (DEBUG::ControlProtocols, string_compose ("Protocolstate %1 %2\n", name, active ? "active" : "inactive"));
-
-				if (active) {
-					delete cpi->state;
-					cpi->state = new XMLNode (**citer);
-					cpi->state->set_property (X_("session-state"), session_specific_state ? true : false);
-					if (_session) {
-						instantiate (*cpi);
-					} else {
-						cpi->requested = true;
-					}
+			for (auto iter = _devices.begin(); iter != _devices.end(); ++iter) {
+				auto psmi = private_status_map.find (iter->first);
+				if (psmi != private_status_map.end()) {
+					iter->second.requested_status = psmi->second;
 				} else {
-					if (!cpi->state) {
-						cpi->state = new XMLNode (**citer);
-						cpi->state->set_property (X_("active"), false);
-						cpi->state->set_property (X_("session-state"), session_specific_state ? true : false);
-					}
-					cpi->requested = false;
-					if (_session) {
-						teardown (*cpi, false);
-					}
+					iter->second.requested_status = Unrequested;
 				}
-			} else {
-				std::cerr << "protocol " << name << " not found\n";
+			}
+
+			/* Drop any existing protocols (this will include
+			 * automatically detected ones.
+			 */
+
+			drop_protocols ();
+
+			/* And now recreate */
+
+			for (auto const & devnode : child->children()) {
+
+				CPDeviceIdentifier xml_cpdi (*devnode);
+
+				if (requested_status (xml_cpdi) != RequestedOn) {
+					continue;
+				}
+
+				ControlProtocolInfo* cpi = cpi_by_name (xml_cpdi.protocol_name);
+				if (!cpi) {
+					continue;
+				}
+
+
+				ControlProtocol* cp = cpi->get_instance (xml_cpdi);
+				assert (!cp);
+
+				cp = cpi->add_instance (*_session, xml_cpdi);
+
+				if (!cp) {
+					continue;
+				}
+
+				assert (!devnode->children().empty());
+				cp->set_state (*devnode->children().front(), 0);
+				cp->set_active (true);
+				ProtocolStatusChange (xml_cpdi, true); /* EMIT SIGNAL */
 			}
 		}
 	}
@@ -589,32 +870,69 @@ ControlProtocolManager::get_state () const
 	XMLNode*                root = new XMLNode (state_node_name);
 	PBD::RWLock::ReaderLock lm (_protocols_lock);
 
-	for (auto const& p : _control_protocol_info) {
-		if (p->protocol) {
-			XMLNode& child_state (p->protocol->get_state ());
-			child_state.set_property (X_("active"), !p->automatic);
-			delete (p->state);
-			p->state = new XMLNode (child_state);
-			root->add_child_nocopy (child_state);
-		} else if (p->state) {
-			XMLNode* child_state = new XMLNode (*p->state);
-			child_state->set_property (X_("active"), false);
-			root->add_child_nocopy (*child_state);
-		} else {
-			XMLNode* child_state = new XMLNode (X_("Protocol"));
-			child_state->set_property (X_("name"), p->name);
-			child_state->set_property (X_("active"), false);
-			root->add_child_nocopy (*child_state);
+	XMLNode* device_node = new XMLNode (X_("Devices"));
+
+	for (auto const & [cpdi,status] : _devices) {
+
+		if (status.requested_status == Unrequested) {
+			/* Save only RequestedOn and RequestedOff */
+			continue;
 		}
+
+		ControlProtocolInfo* cpi = cpi_by_name (cpdi.protocol_name);
+		assert (cpi);
+		XMLNode& devnode (cpdi.get_state());
+		devnode.set_property ("request-status", status.requested_status);
+
+		ControlProtocol* cp = cpi->get_instance (cpdi);
+
+		if (cp) {
+			devnode.add_child_nocopy (cp->get_state());
+		}
+
+		device_node->add_child_nocopy (devnode);
 	}
 
+	root->add_child_nocopy (*device_node);
+
 	return *root;
+}
+
+void
+ControlProtocolManager::establish (Session& s)
+{
+	set_session (&s);
+	use_state ();
+
+	/* Catch up with session selection */
+
+	CoreSelection::StripableAutomationControls sac;
+	_session->selection ().get_stripables (sac);
+
+	if (!sac.empty ()) {
+		StripableNotificationListPtr v (new StripableNotificationList);
+		for (CoreSelection::StripableAutomationControls::iterator i = sac.begin (); i != sac.end (); ++i) {
+			if ((*i).stripable) {
+				v->push_back (std::weak_ptr<Stripable> ((*i).stripable));
+			}
+		}
+		if (!v->empty ()) {
+			StripableSelectionChanged (v); /* EMIT SIGNAL */
+		}
+	}
+}
+
+void
+ControlProtocolManager::disestablish ()
+{
+	/* called from Session::destroy() */
+	drop_protocols ();
 }
 
 ControlProtocolManager&
 ControlProtocolManager::instance ()
 {
-	if (_instance == 0) {
+	if (!_instance) {
 		_instance = new ControlProtocolManager ();
 	}
 
@@ -626,8 +944,8 @@ ControlProtocolManager::midi_connectivity_established (bool yn)
 {
 	PBD::RWLock::ReaderLock lm (_protocols_lock);
 
-	for (auto const& p : _control_protocols) {
-		p->midi_connectivity_established (yn);
+	for (auto const& cpi : _control_protocol_info) {
+		cpi->midi_connectivity_established (yn);
 	}
 }
 
@@ -637,29 +955,51 @@ ControlProtocolManager::probe_midi_control_protocols ()
 	if (!Config->get_auto_enable_surfaces ()) {
 		return;
 	}
-	for (auto const& cpi : _control_protocol_info) {
-		/* Note: manual teardown deletes the descriptor */
-		if (!cpi->descriptor) {
-			cpi->automatic = false;
-			continue;
-		}
-		if (!cpi->descriptor->probe_port) {
-			continue;
-		}
-		bool active = 0 != cpi->protocol;
-		bool found  = cpi->descriptor->probe_port ();
 
-		if (!active && found) {
-			cpi->automatic = true;
-			activate (*cpi);
-		} else if (active && cpi->automatic && !found) {
-			cpi->automatic = false;
-			deactivate (*cpi);
-			/* allow to auto-enable again */
-			if (!cpi->descriptor) {
-				cpi->descriptor = get_descriptor (cpi->path);
+	PBD::RWLock::ReaderLock lm (_protocols_lock);
+
+	for (auto const& cpi : _control_protocol_info) {
+
+		std::vector<CPDeviceIdentifier> detected;
+
+		if (cpi->descriptor->detected) {
+			detected = cpi->descriptor->detected();
+		} else if (cpi->descriptor->probe_port && cpi->descriptor->enumerate().size() == 1) {
+			if (cpi->descriptor->probe_port()) {
+				detected.push_back (cpi->descriptor->enumerate().front());
+			}
+		} else {
+			/* Nothing detected/detecable baby! */
+		}
+
+		std::vector<CPDeviceIdentifier> active = cpi->active_devices ();
+
+		lm.release ();
+
+		/* Remove any instances whose ports have done away */
+
+		for (auto & cpdi : active) {
+			ControlProtocol* cp;
+
+			if ((cp = cpi->get_instance (cpdi))) {
+				/* Don't do this for instances that were not automatically activated. */
+				if (requested_status (cpdi) == Unrequested) {
+					if (std::find (detected.begin(), detected.end(), cpdi) == detected.end()) {
+						auto_deactivate (cpdi);
+					}
+				}
 			}
 		}
+
+		for (auto & cpdi : detected) {
+			if (requested_status (cpdi) != RequestedOff) {
+				if (cpi->get_instance (cpdi) == nullptr) {
+					auto_activate (cpdi);
+				}
+			}
+		}
+
+		lm.acquire ();
 	}
 }
 
@@ -669,28 +1009,26 @@ ControlProtocolManager::probe_usb_control_protocols (bool arrived, uint16_t vend
 	if (!Config->get_auto_enable_surfaces ()) {
 		return;
 	}
+
 	for (auto const& cpi : _control_protocol_info) {
-		/* Note: manual teardown deletes the descriptor */
-		if (!cpi->descriptor) {
-			cpi->automatic = false;
-			continue;
-		}
+
 		if (!cpi->descriptor->match_usb || !cpi->descriptor->match_usb (vendor, product)) {
 			continue;
 		}
 
-		bool active = 0 != cpi->protocol;
+		/* This is necessarily for protocols that support a single device,
+		 * identifiable via a USB vendor/product duple.
+		 */
 
-		if (!active && arrived) {
-			cpi->automatic = true;
-			activate (*cpi);
-		} else if (active && cpi->automatic && !arrived) {
-			cpi->automatic = false;
-			deactivate (*cpi);
-			/* allow to auto-enable again */
-			if (!cpi->descriptor) {
-				cpi->descriptor = get_descriptor (cpi->path);
-			}
+		std::vector<CPDeviceIdentifier> devices = cpi->descriptor->enumerate();
+		assert (devices.empty());
+		CPDeviceIdentifier device (devices.front());
+		ControlProtocol* cp = cpi->get_instance (device);
+
+		if ((!cp || !cp->active()) && arrived) {
+			auto_activate (device);
+		} else if ((cp && cp->active()) && !arrived) {
+			auto_deactivate (device);
 		}
 	}
 }
@@ -711,9 +1049,54 @@ ControlProtocolManager::stripable_selection_changed (StripableNotificationListPt
 	{
 		PBD::RWLock::ReaderLock lm (_protocols_lock);
 
-		for (auto const& p : _control_protocols) {
-			DEBUG_TRACE (DEBUG::Selection, string_compose ("selection change notification for surface \"%1\"\n", p->name ()));
-			p->stripable_selection_changed ();
+		for (auto const& cpi : _control_protocol_info) {
+			DEBUG_TRACE (DEBUG::Selection, string_compose ("selection change notification for surface \"%1\"\n", cpi->name));
+			cpi->stripable_selection_changed (sp);
 		}
 	}
 }
+
+std::vector<SurfaceCallbackType>
+ControlProtocolManager::supported_surface_callbacks () const
+{
+	std::vector<SurfaceCallbackType> existing ({CreateSession});
+	std::vector<SurfaceCallbackType> supported;
+
+	for (auto stc : existing) {
+		if (_supported_surface_callbacks[stc]) {
+			supported.push_back (stc);
+		}
+	}
+
+	return supported;
+}
+
+void
+ControlProtocolManager::do_surface_callback (bool only_once, SurfaceCallbackType type, void* arg)
+{
+	PBD::RWLock::ReaderLock lm (_protocols_lock);
+
+	for (auto const& p : _control_protocol_info) {
+
+		std::vector<CPDeviceIdentifier> active_devices (p->active_devices());
+
+		for (auto const & dev : active_devices) {
+			ControlProtocol* cp = p->get_instance (dev);
+
+			if (!cp) {
+				continue;
+			}
+
+			ControlProtocol::SurfaceCallback sc = cp->surface_callback;
+			if (sc) {
+				lm.release ();
+				sc (type, arg);
+				if (only_once) {
+					return;
+				}
+				lm.acquire ();
+			}
+		}
+	}
+}
+

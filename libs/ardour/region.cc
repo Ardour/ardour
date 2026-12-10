@@ -1674,6 +1674,7 @@ Region::suspend_property_changes ()
 {
 	Stateful::suspend_property_changes ();
 	_last_length = _length;
+	_last_start = _start;
 }
 
 void
@@ -1726,8 +1727,8 @@ Region::overlap_equivalent (std::shared_ptr<const Region> other) const
 bool
 Region::enclosed_equivalent (std::shared_ptr<const Region> other) const
 {
-	return ((position() >= other->position() && end() <= other->end()) ||
-	        (position() <= other->position() && end() >= other->end()));
+	return ((position() >= other->position() && end_position() <= other->end_position()) ||
+	        (position() <= other->position() && end_position() >= other->end_position()));
 }
 
 bool
@@ -2137,16 +2138,16 @@ Region::get_cue_markers (CueMarkers& cues, bool abs) const
 void
 Region::move_cue_marker (CueMarker const & cm, timepos_t const & region_relative_position)
 {
-	for (SourceList::const_iterator s = _sources.begin (); s != _sources.end(); ++s) {
-		(*s)->move_cue_marker (cm, region_relative_position + start());
+	for (auto const & src : _sources) {
+		src->move_cue_marker (cm, region_relative_position + start());
 	}
 }
 
 void
 Region::rename_cue_marker (CueMarker& cm, std::string const & str)
 {
-	for (SourceList::const_iterator s = _sources.begin (); s != _sources.end(); ++s) {
-		(*s)->rename_cue_marker (cm, str);
+	for (auto const & src : _sources) {
+		src->rename_cue_marker (cm, str);
 	}
 }
 
@@ -2154,8 +2155,8 @@ void
 Region::drop_sources ()
 {
 	PBD::Mutex::Lock lx (_source_list_lock);
-	for (SourceList::const_iterator i = _sources.begin (); i != _sources.end(); ++i) {
-		(*i)->dec_use_count ();
+	for (auto const & src : _sources) {
+		src->dec_use_count ();
 	}
 
 	_sources.clear ();
@@ -2172,11 +2173,11 @@ void
 Region::use_sources (SourceList const & s)
 {
 	PBD::Mutex::Lock lx (_source_list_lock);
-	for (SourceList::const_iterator i = s.begin (); i != s.end(); ++i) {
-		_sources.push_back (*i);
-		(*i)->inc_use_count ();
-		_master_sources.push_back (*i);
-		(*i)->inc_use_count ();
+	for (auto const & src : s) {
+		_sources.push_back (src);
+		src->inc_use_count ();
+		_master_sources.push_back (src);
+		src->inc_use_count ();
 	}
 	subscribe_to_source_drop ();
 }
@@ -2288,11 +2289,19 @@ Region::position_time_domain() const
 }
 
 timepos_t
-Region::end() const
+Region::end_position() const
 {
 	/* one day we might want to enforce _position, _start and _length (or
 	   some combination thereof) all being in the same time domain.
 	*/
+
+	/* This looks a bit strange until you recall that _length.val() is a
+	   timecnt_t, which has a position AND a duration, and can thus calculate
+	   its own "end". The return value is the (exclusive) end of the region
+	   **on the tineline** (i.e. based on the position that is a part of
+	   the timecnt_t).
+	*/
+
 	return _length.val().end();
 }
 
@@ -2613,4 +2622,20 @@ Region::meter() const
 		return std::optional<Temporal::Meter>();
 	}
 	return tmap->meter_at (0);
+}
+
+bool
+Region::transient () const
+{
+	for (auto const & src : _sources) {
+		if (src->transient()) {
+			return true;
+		}
+	}
+	for (auto const & src : _master_sources) {
+		if (src->transient()) {
+			return true;
+		}
+	}
+	return false;
 }

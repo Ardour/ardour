@@ -187,6 +187,9 @@ refcounted_ungrab_server (Display *xdisplay)
 void
 _gdk_x11_events_init_screen (GdkScreen *screen)
 {
+  if (g_getenv ("GDK_NO_XSETTINGS"))
+    return;
+
   GdkScreenX11 *screen_x11 = GDK_SCREEN_X11 (screen);
 
   /* Keep a flag to avoid extra notifies that we don't need
@@ -2790,7 +2793,6 @@ fetch_net_wm_check_window (GdkScreen *screen)
   gulong bytes_after;
   guchar *data;
   Window *xwindow;
-  GTimeVal tv;
   gint error;
 
   screen_x11 = GDK_SCREEN_X11 (screen);
@@ -2798,12 +2800,12 @@ fetch_net_wm_check_window (GdkScreen *screen)
 
   g_return_if_fail (GDK_DISPLAY_X11 (display)->trusted_client);
   
-  g_get_current_time (&tv);
+	gint64 now = g_get_real_time() / G_USEC_PER_SEC;
 
-  if (ABS  (tv.tv_sec - screen_x11->last_wmspec_check_time) < 15)
+	if (ABS  (now - screen_x11->last_wmspec_check_time) < 15)
     return; /* we've checked recently */
 
-  screen_x11->last_wmspec_check_time = tv.tv_sec;
+  screen_x11->last_wmspec_check_time = now;
 
   data = NULL;
   XGetWindowProperty (screen_x11->xdisplay, screen_x11->xroot_window,
@@ -3150,6 +3152,9 @@ gdk_screen_get_setting (GdkScreen   *screen,
   g_return_val_if_fail (GDK_IS_SCREEN (screen), FALSE);
   
   screen_x11 = GDK_SCREEN_X11 (screen);
+
+  if (!screen_x11->xsettings_client)
+    return FALSE;
 
   for (i = 0; i < GDK_SETTINGS_N_ELEMENTS(); i++)
     if (strcmp (GDK_SETTINGS_GDK_NAME (i), name) == 0)

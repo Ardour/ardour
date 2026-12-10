@@ -123,10 +123,19 @@ public:
 		return a->time() < b->time();
 	}
 
+	/* sorts lowest-to-highest */
 	struct NoteNumberComparator {
 		inline bool operator()(const std::shared_ptr< const Note<Time> > a,
 		                       const std::shared_ptr< const Note<Time> > b) const {
 			return a->note() < b->note();
+		}
+	};
+
+	/* sorts highest-to-lowest */
+	struct ReverseNoteNumberComparator {
+		inline bool operator()(const std::shared_ptr< const Note<Time> > a,
+		                       const std::shared_ptr< const Note<Time> > b) const {
+			return b->note() < a->note();
 		}
 	};
 
@@ -173,10 +182,6 @@ public:
 	};
 
 	void get_notes (Notes&, NoteOperator, uint8_t val, int chan_mask = 0) const;
-
-	void remove_overlapping_notes ();
-	void trim_overlapping_notes ();
-	void remove_duplicate_notes ();
 
 	enum OverlapPitchResolution {
 		LastOnFirstOff,

@@ -25,10 +25,6 @@
 #include <list>
 #include <set>
 
-#ifdef COMPILER_MSVC
-#define _WINSOCKAPI_
-#endif
-
 #include <libusb.h>
 
 #define ABSTRACT_UI_EXPORTS
@@ -125,7 +121,7 @@ class LaunchPadPro : public MIDISurface
 
 	static const PadID all_pad_ids[];
 
-	LaunchPadPro (ARDOUR::Session&);
+	LaunchPadPro (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const &);
 	~LaunchPadPro ();
 
 	static bool available ();

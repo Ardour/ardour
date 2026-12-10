@@ -51,18 +51,23 @@ CueEditor::CueEditor (std::string const & name, bool with_transport)
 	, HistoryOwner (name)
 	, _canvas_viewport (horizontal_adjustment, vertical_adjustment)
 	, _canvas (*_canvas_viewport.canvas ())
+	, overlay_text (nullptr)
 	, with_transport_controls (with_transport)
 	, length_label (_("Record:"))
 	, solo_button (S_("Solo|S"))
 	, zoom_in_allocate (false)
-	, timebar_height (15.)
+	, timebar_height (std::max (13., ceil (17. * UIConfiguration::instance().get_ui_scale())))
 	, n_timebars (0)
+	, data_capture_duration (0)
 	, _scroll_drag (false)
+	, ruler_shift (0)
 {
 	_canvas_hscrollbar = manage (new Gtk::HScrollbar (horizontal_adjustment));
 	_canvas_hscrollbar->show ();
 	_canvas_hscrollbar->signal_button_press_event().connect (sigc::mem_fun (*this, &CueEditor::hscroll_press), false);
 	_canvas_hscrollbar->signal_button_release_event().connect (sigc::mem_fun (*this, &CueEditor::hscroll_release), false);
+
+	_canvas.signal_scroll_event().connect (sigc::mem_fun (*this, &CueEditor::canvas_scroll_event));
 
 	horizontal_adjustment.signal_value_changed().connect (sigc::mem_fun (*this, &CueEditor::scrolled));
 
@@ -206,8 +211,8 @@ CueEditor::initialize_region_ui_settings (RegionUISettings& rus)
 
 			rus.height = height;
 			rus.width = width;
-			rus.x = wx;
-			rus.y = wy;;
+			rus.x = wx - x;
+			rus.y = wy - y;
 		}
 	}
 }
@@ -321,13 +326,6 @@ CueEditor::reposition_and_zoom (samplepos_t pos, double spp)
 }
 
 void
-CueEditor::set_mouse_mode (Editing::MouseMode, bool force)
-{
-	EC_LOCAL_TEMPO_SCOPE;
-
-}
-
-void
 CueEditor::step_mouse_mode (bool next)
 {
 	EC_LOCAL_TEMPO_SCOPE;
@@ -379,14 +377,16 @@ CueEditor::_get_preferred_edit_position (Editing::EditIgnoreOption ignore, bool 
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
-	samplepos_t where;
+	samplepos_t samples;
 	bool in_track_canvas = false;
 
-	if (!mouse_sample (where, in_track_canvas)) {
+	if (!mouse_sample (samples, in_track_canvas)) {
 		return Temporal::timepos_t (0);
 	}
 
-	return Temporal::timepos_t (where);
+	timepos_t where = timepos_t (samples);
+	snap_to (where);
+	return where;
 }
 
 Gtk::Box*
@@ -605,7 +605,7 @@ CueEditor::loop_button_press (GdkEventButton* ev)
 	if (_session->get_play_loop()) {
 		_session->request_play_loop (false);
 	} else {
-		PublicEditor::instance().set_loop_range (_region->position(), _region->end(), _("loop region"));
+		PublicEditor::instance().set_loop_range (_region->position(), _region->end_position(), _("loop region"));
 		_session->request_play_loop (true);
 	}
 
@@ -621,7 +621,7 @@ CueEditor::solo_button_press (GdkEventButton* ev)
 		return true;
 	}
 
-	_track->solo_control()->set_value (!_track->solo_control()->get_value(), PBD::Controllable::NoGroup);
+	_session->set_control (_track->solo_control(), _track->solo_control()->get_value () ? 0 : 1, PBD::Controllable::NoGroup);
 
 	return true;
 }
@@ -749,7 +749,6 @@ CueEditor::rec_enable_change ()
 		return;
 	}
 
-	count_in_connection.disconnect ();
 	setup_record_blink ();
 
 	switch (ref.box()->record_enabled()) {
@@ -840,6 +839,9 @@ CueEditor::maybe_autoscroll (bool allow_horiz, bool allow_vert, bool from_header
 		return;
 	}
 
+	allow_vert = autoscroll_vertical_allowed && allow_vert;
+	allow_horiz = autoscroll_horizontal_allowed && allow_horiz;
+
 	/* define a rectangular boundary for scrolling. If the mouse moves
 	 * outside of this area and/or continue to be outside of this area,
 	 * then we will continuously auto-scroll the canvas in the appropriate
@@ -926,7 +928,7 @@ CueEditor::autoscroll_canvas ()
 	VisualChange vc;
 	bool vertical_motion = false;
 
-	if (autoscroll_horizontal_allowed) {
+	if (autoscroll_horizontal_active) {
 
 		samplepos_t new_sample = _leftmost_sample;
 
@@ -974,7 +976,7 @@ CueEditor::autoscroll_canvas ()
 		}
 	}
 
-	if (autoscroll_vertical_allowed) {
+	if (autoscroll_vertical_active) {
 
 		// const double vertical_pos = vertical_adjustment.get_value();
 		const int speed_factor = 10;
@@ -1077,7 +1079,7 @@ CueEditor::autoscroll_canvas ()
 		 * move back to zero
 		 */
 
-		if (autoscroll_horizontal_allowed) {
+		if (autoscroll_horizontal_active) {
 			x = min (max ((ArdourCanvas::Coord) x, 0.0), autoscroll_boundary.x1);
 		} else {
 			x = min (max ((ArdourCanvas::Coord) x, autoscroll_boundary.x0), autoscroll_boundary.x1);
@@ -1117,8 +1119,8 @@ CueEditor::start_canvas_autoscroll (bool allow_horiz, bool allow_vert, const Ard
 
 	stop_canvas_autoscroll ();
 
-	autoscroll_horizontal_allowed = allow_horiz;
-	autoscroll_vertical_allowed = allow_vert;
+	autoscroll_horizontal_active = allow_horiz;
+	autoscroll_vertical_active = allow_vert;
 	autoscroll_boundary = boundary;
 
 	/* do the first scroll right now
@@ -1218,6 +1220,14 @@ CueEditor::mouse_mode_chosen (Editing::MouseMode m)
 		return;
 	}
 
+	if (m != Editing::MouseDraw && m != Editing::MouseContent) {
+		/* restrict possible mouse modes
+		 * XXX: maybe not register all mouse mode radio actions in EditingContext instead ?
+		 */
+		set_mouse_mode (old_mouse_mode);
+		return;
+	}
+
 	/* this should generate a new enter event which will
 	   trigger the appropriate cursor.
 	*/
@@ -1229,6 +1239,33 @@ CueEditor::mouse_mode_chosen (Editing::MouseMode m)
 
 std::pair<Temporal::timepos_t,Temporal::timepos_t>
 CueEditor::max_zoom_extent() const
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (_region) {
+		int ZOOM_LEVEL = 2; /* zoom out to 2x the length of the region, so that we can see the whole region and some context around it */
+
+		Temporal::Beats len;
+
+		if (show_source) {
+			len = _region->source()->length().beats() * ZOOM_LEVEL;
+			if (len != Temporal::Beats()) {
+				return std::make_pair (timepos_t (Temporal::Beats()), timepos_t (len));
+			}
+		} else {
+			len = _region->length().beats() * ZOOM_LEVEL;
+			if (len != Temporal::Beats()) {
+				return std::make_pair (timepos_t (_region->start().beats()), timepos_t (_region->start().beats() + len));
+			}
+		}
+	}
+
+	// default
+	return std::make_pair (Temporal::timepos_t (Temporal::Beats()), Temporal::timepos_t (Temporal::Beats (32, 0)));
+}
+
+std::pair<Temporal::timepos_t,Temporal::timepos_t>
+CueEditor::get_context_extent() const
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
@@ -1249,7 +1286,6 @@ CueEditor::max_zoom_extent() const
 		}
 	}
 
-	/* this needs to match the default empty region length used in ::make_a_region() */
 	return std::make_pair (Temporal::timepos_t (Temporal::Beats()), Temporal::timepos_t (Temporal::Beats (32, 0)));
 }
 
@@ -1273,7 +1309,7 @@ CueEditor::full_zoom_clicked()
 
 	/* XXXX NEED LOCAL TEMPO MAP */
 
-	std::pair<Temporal::timepos_t,Temporal::timepos_t> dur (max_zoom_extent());
+	std::pair<Temporal::timepos_t,Temporal::timepos_t> dur (get_context_extent());
 	samplecnt_t s = dur.second.samples() - dur.first.samples();
 	reposition_and_zoom (0,  (s / (double) _visible_canvas_width));
 }
@@ -1374,7 +1410,10 @@ CueEditor::set_trigger (TriggerReference& tref)
 		length_selector.set_active (0); /* "until stopped" */
 	}
 
-	set_region (trigger->the_region());
+	remove_regions ();
+	add_region (trigger->the_region (), _track);
+	set_region (trigger->the_region ());
+
 	if (trigger->armed()) {
 		play_button.set_sensitive (false);
 	} else {
@@ -1382,6 +1421,23 @@ CueEditor::set_trigger (TriggerReference& tref)
 	}
 
 	setup_record_blink ();
+}
+
+void
+CueEditor::unset_trigger ()
+{
+	ref = TriggerReference ();
+	solo_button.set_active_state (Gtkmm2ext::Off);
+	solo_button.set_sensitive (false);
+	trigger_connections.drop_connections ();
+	track_connections.drop_connections ();
+	_track.reset ();
+
+	/* Since set_trigger() calls set_region(), we need the symmetry here
+	 * that calling unset_trigger() also calls unset_region().
+	 */
+
+	unset_region ();
 }
 
 void
@@ -1437,23 +1493,6 @@ CueEditor::unset_region ()
 	_region.reset ();
 }
 
-void
-CueEditor::unset_trigger ()
-{
-	ref = TriggerReference ();
-	solo_button.set_active_state (Gtkmm2ext::Off);
-	solo_button.set_sensitive (false);
-	trigger_connections.drop_connections ();
-	track_connections.drop_connections ();
-	_track.reset ();
-
-	/* Since set_trigger() calls set_region(), we need the symmetry here
-	 * that calling unset_trigger() also calls unset_region().
-	 */
-
-	unset_region ();
-}
-
 bool
 CueEditor::maybe_set_from_rsu (PBD::ID const & id)
 {
@@ -1486,6 +1525,7 @@ CueEditor::set_from_rsu (RegionUISettings& rsu)
 	set_draw_length (rsu.draw_length);
 	set_draw_velocity (rsu.draw_velocity);
 	set_draw_channel (rsu.channel);
+	set_inspector_visibility (rsu.inspector_visible);
 
 	if (rsu.width > 0) {
 		/* If we're inside an ArdourWindow, set it's geometry */
@@ -1493,7 +1533,7 @@ CueEditor::set_from_rsu (RegionUISettings& rsu)
 		ArdourWindow* aw = dynamic_cast<ArdourWindow*> (toplevel);
 		if (aw) {
 			aw->move (rsu.x, rsu.y);
-			aw->set_size_request (rsu.width, rsu.height);
+			aw->set_default_size (rsu.width, rsu.height);
 		}
 	}
 }
@@ -1537,26 +1577,11 @@ CueEditor::maybe_set_count_in ()
 
 	count_in_connection.disconnect ();
 
-	Temporal::TempoMap::SharedPtr tmap (Temporal::TempoMap::use());
-	bool valid;
-	count_in_to = ref.box()->start_time (valid);
-
-	if (!valid) {
-		return;
-	}
-
-	samplepos_t audible (_session->audible_sample());
-	Temporal::Beats const & a_q (tmap->quarters_at_sample (audible));
-
-	if ((count_in_to - a_q).get_beats() == 0) {
-		return;
-	}
-
-	count_in_connection = ARDOUR_UI::Clock.connect (sigc::bind (sigc::mem_fun (*this, &CueEditor::count_in),  ARDOUR_UI::clock_signal_interval()));
+	TriggerBox::CountIn.connect (count_in_connection, invalidator (*this), [this](Temporal::Beats b) { count_in (b); }, gui_context());
 }
 
 void
-CueEditor::count_in (Temporal::timepos_t audible, unsigned int clock_interval_msecs)
+CueEditor::count_in (Temporal::Beats count_in)
 {
 	EC_LOCAL_TEMPO_SCOPE;
 
@@ -1568,27 +1593,15 @@ CueEditor::count_in (Temporal::timepos_t audible, unsigned int clock_interval_ms
 		return;
 	}
 
-	TempoMapPoints grid_points;
-	TempoMap::SharedPtr tmap (TempoMap::use());
-	Temporal::Beats audible_beats = tmap->quarters_at_sample (audible.samples());
-
-	if (audible_beats >= count_in_to) {
-		/* passed the count_in_to time */
-		hide_count_in ();
+	if (count_in <= Temporal::Beats()) {
+		hide_overlay_text ();
 		count_in_connection.disconnect ();
 		return;
 	}
 
-	Temporal::Beats current_delta = count_in_to - audible_beats;
-
-	if (current_delta.get_beats() < 1) {
-		hide_count_in ();
-		count_in_connection.disconnect ();
-		return;
-	}
-
-	std::string str (string_compose ("%1", current_delta.get_beats()));
-	show_count_in (str);
+	char buf[8];
+	snprintf (buf, sizeof (buf), "%" PRId64, count_in.get_beats());
+	set_overlay_text (buf);
 }
 
 bool
@@ -1752,6 +1765,8 @@ CueEditor::metric_get_bbt (std::vector<ArdourCanvas::Ruler::Mark>& marks, sample
 	/* prevent negative values of leftmost from creeping into tempomap
 	 */
 
+	leftmost -= ruler_shift;
+
 	const Beats left = tmap->quarters_at_sample (leftmost).round_down_to_beat();
 	const Beats lower_beat = (left < Beats() ? Beats() : left);
 
@@ -1802,87 +1817,13 @@ CueEditor::metric_get_bbt (std::vector<ArdourCanvas::Ruler::Mark>& marks, sample
 
 #if 0 // DEBUG GRID
 	for (auto const& g : grid) {
-		std::cout << "Grid " << g.time() <<  " Beats: " << g.beats() << " BBT: " << g.bbt() << " sample: " << g.sample(_session->nominal_sample_rate ()) << "\n";
+		std::cout << "Grid " << g.time() <<  " Beats: " << g.beats() << " BBT: " << g.bbt() << " sample: " << g.sample_is_dangerous(_session->nominal_sample_rate ()) << "\n";
 	}
 #endif
 
-	if (distance (grid.begin(), grid.end()) == 0) {
+	if (grid.empty()) {
 		return;
 	}
-
-	/* we can accent certain lines depending on the user's Grid choice */
-	/* for example, even in a 4/4 meter we can draw a grid with triplet-feel */
-	/* and in this case you will want the accents on '3s' not '2s' */
-	uint32_t bbt_divisor = 2;
-
-	using namespace Editing;
-
-	switch (grid_type()) {
-	case GridTypeBeatDiv3:
-		bbt_divisor = 3;
-		break;
-	case GridTypeBeatDiv5:
-		bbt_divisor = 5;
-		break;
-	case GridTypeBeatDiv6:
-		bbt_divisor = 3;
-		break;
-	case GridTypeBeatDiv7:
-		bbt_divisor = 7;
-		break;
-	case GridTypeBeatDiv10:
-		bbt_divisor = 5;
-		break;
-	case GridTypeBeatDiv12:
-		bbt_divisor = 3;
-		break;
-	case GridTypeBeatDiv14:
-		bbt_divisor = 7;
-		break;
-	case GridTypeBeatDiv16:
-		break;
-	case GridTypeBeatDiv20:
-		bbt_divisor = 5;
-		break;
-	case GridTypeBeatDiv24:
-		bbt_divisor = 6;
-		break;
-	case GridTypeBeatDiv28:
-		bbt_divisor = 7;
-		break;
-	case GridTypeBeatDiv32:
-		break;
-	default:
-		bbt_divisor = 2;
-		break;
-	}
-
-	uint32_t bbt_beat_subdivision = 1;
-	switch (bbt_ruler_scale) {
-	case bbt_show_quarters:
-		bbt_beat_subdivision = 1;
-		break;
-	case bbt_show_eighths:
-		bbt_beat_subdivision = 1;
-		break;
-	case bbt_show_sixteenths:
-		bbt_beat_subdivision = 2;
-		break;
-	case bbt_show_thirtyseconds:
-		bbt_beat_subdivision = 4;
-		break;
-	case bbt_show_sixtyfourths:
-		bbt_beat_subdivision = 8;
-		break;
-	case bbt_show_onetwentyeighths:
-		bbt_beat_subdivision = 16;
-		break;
-	default:
-		bbt_beat_subdivision = 1;
-		break;
-	}
-
-	bbt_beat_subdivision *= bbt_divisor;
 
 	switch (bbt_ruler_scale) {
 
@@ -2053,6 +1994,19 @@ CueEditor::metric_get_bbt (std::vector<ArdourCanvas::Ruler::Mark>& marks, sample
 
 		break;
 	}
+
+	if (ruler_shift) {
+		for (auto & m : marks) {
+			m.position += ruler_shift;
+		}
+	}
+
+}
+
+void
+CueEditor::set_ruler_shift (samplepos_t s)
+{
+	ruler_shift = s;
 }
 
 void
@@ -2106,4 +2060,67 @@ CueEditor::set_horizontal_position (double pos)
 
 	EditingContext::set_horizontal_position (pos);
 	instant_save ();
+}
+
+void
+CueEditor::set_overlay_text (std::string const & str)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (!overlay_text) {
+		overlay_text = new ArdourCanvas::Text (no_scroll_group);
+		Pango::FontDescription font ("Sans 200");
+		overlay_text->set_font_description (font);
+		overlay_text->set_color (0xff000088);
+		overlay_text->set ("0"); /* not shown, used for positioning math */
+		overlay_text->set_position (ArdourCanvas::Duple ((_visible_canvas_width / 2.0) - (overlay_text->text_width()/2.), (_visible_canvas_height / 2.0) - (overlay_text->text_height() / 2.)));
+	}
+
+	overlay_text->set (str);
+	show_overlay_text ();
+}
+
+void
+CueEditor::show_overlay_text ()
+{
+	if (overlay_text) {
+		overlay_text->show ();
+	}
+}
+
+void
+CueEditor::hide_overlay_text ()
+{
+	if (overlay_text) {
+		overlay_text->hide ();
+	}
+}
+
+void
+CueEditor::show_count_in (std::string const & str)
+{
+	EC_LOCAL_TEMPO_SCOPE;
+}
+
+void
+CueEditor::hide_count_in ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+}
+
+bool
+CueEditor::canvas_scroll_event (GdkEventScroll *ev)
+{
+	switch (ev->direction) {
+	case GDK_SCROLL_LEFT:
+		scroll_left_step ();
+		break;
+	case GDK_SCROLL_RIGHT:
+		scroll_right_step ();
+		break;
+	default:
+		return false;
+	}
+
+	return true;
 }

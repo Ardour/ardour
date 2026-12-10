@@ -101,6 +101,16 @@ VST3Plugin::init ()
 	_plug->OnResizeView.connect_same_thread (_connections, std::bind (&VST3Plugin::forward_resize_view, this, _1, _2));
 	_plug->OnParameterChange.connect_same_thread (_connections, std::bind (&VST3Plugin::parameter_change_handler, this, _1, _2, _3));
 	_plug->OnProcessorChange.connect_same_thread (_connections, [&](ARDOUR::RouteProcessorChange const& rpc) { Plugin::send_processors_changed (rpc); });
+
+	/* enable all Audio I/Os of the first bus (w/o aux) by default */
+	_connected_inputs.clear ();
+	_connected_outputs.clear ();
+	_connected_inputs.resize (_plug->n_audio_inputs (false));
+	_connected_outputs.resize (_plug->n_audio_outputs (false));
+	_connected_inputs.flip ();
+	_connected_outputs.flip ();
+	_connected_inputs.resize (_plug->n_audio_inputs ());
+	_connected_outputs.resize (_plug->n_audio_outputs ());
 }
 
 void
@@ -121,7 +131,7 @@ VST3Plugin::parameter_change_handler (VST3PI::ParameterChange t, uint32_t param,
 			break;
 		case VST3PI::ValueChange:
 			_parameter_queue.write_one (PV (param, value));
-			/* fallthrough */
+			[[fallthrough]];
 		case VST3PI::ParamValueChanged:
 			/* emit ParameterChangedExternally, mark preset dirty */
 			Plugin::parameter_changed_externally (param, value);
@@ -746,7 +756,8 @@ VST3Plugin::connect_and_run (BufferSet&  bufs,
 		context.frameRate.flags = Vst::FrameRate::kPullDownRate; /* 23.976 etc */
 	}
 
-	if (_session.get_play_loop ()) {
+	Location* looploc = _session.get_play_loop () ? _session.locations()->auto_loop_location () : NULL;
+	if (looploc) {
 		Location* looploc = _session.locations ()->auto_loop_location ();
 		try {
 			/* loop start/end in quarter notes */
@@ -1075,7 +1086,7 @@ VST3PluginInfo::load (Session& session)
 		plugin.reset (new VST3Plugin (session.engine (), session, plug));
 		plugin->set_info (PluginInfoPtr (shared_from_this ()));
 		return plugin;
-	} catch (failed_constructor& err) {
+	} catch (...) {
 		;
 	}
 
@@ -1190,6 +1201,10 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 		throw failed_constructor ();
 	}
 
+#if !(defined PLATFORM_WINDOWS || defined __APPLE__) /* Linux only */
+	_restart_component_is_synced = m->has_symbol ("yabridge_version");
+#endif
+
 	PFactoryInfo fi;
 	if (factory->getFactoryInfo (&fi) == kResultTrue) {
 		/* work around issue with UADx VST3s not recognizing
@@ -1198,14 +1213,15 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 		if (0 == strcmp (fi.vendor, "Universal Audio (UADx)")) {
 			_no_kMono = true;
 		}
+		if (0 == strcmp (fi.vendor, "CWITEC")) {
+			/* TX16Wx - #10498 */
+			_restart_component_is_synced = true;
+		}
 	}
 
-#if !(defined PLATFORM_WINDOWS || defined __APPLE__) /* Linux only */
-	_restart_component_is_synced = m->has_symbol ("yabridge_version");
 	if (_restart_component_is_synced) {
 		DEBUG_TRACE (DEBUG::VST3Config, "VST3PI detected yabridge\n");
 	}
-#endif
 
 #ifndef NDEBUG
 	if (DEBUG_ENABLED (DEBUG::VST3Config)) {
@@ -1344,7 +1360,11 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 	int32 n_params = _controller->getParameterCount ();
 	DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3 parameter count: %1\n", n_params));
 
-	std::regex dpf_midi_CC ("MIDI Ch. [0-9]+ CC [0-9]+");
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+	Glib::RefPtr<Glib::Regex> dpf_midi_CC = Glib::Regex::create ("MIDI Ch\\. [0-9]+ CC [0-9]+");
+#else
+	std::regex dpf_midi_CC ("MIDI Ch\\. [0-9]+ CC [0-9]+");
+#endif
 
 	for (int32 i = 0; i < n_params; ++i) {
 		Vst::ParameterInfo pi;
@@ -1359,7 +1379,12 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 			/* Some JUCE plugins add 16 * 128 automatable MIDI CC parameters */
 			continue;
 		}
-		if (std::regex_search (tchar_to_utf8 (pi.title), dpf_midi_CC)) {
+#if defined(PLATFORM_WINDOWS) && defined(COMPILER_MINGW)
+		if (dpf_midi_CC->match (tchar_to_ustring (pi.title)))
+#else
+		if (std::regex_search (tchar_to_utf8 (pi.title), dpf_midi_CC))
+#endif
+		{
 			/* DPF plugins also adds automatable MIDI CC parameters "MIDI Ch. %d CC %d" */
 			continue;
 		}
@@ -1615,11 +1640,16 @@ VST3PI::init_output_configuration ()
 tresult
 VST3PI::restartComponent (int32 flags)
 {
-	DEBUG_TRACE (DEBUG::VST3Callbacks, string_compose ("VST3PI::restartComponent %1%2\n", std::hex, flags));
+	DEBUG_TRACE (DEBUG::VST3Callbacks, string_compose ("VST3PI::restartComponent 0x%1%2\n", std::hex, flags));
+	if (_is_loading_state) {
+		flags &= Vst::kReloadComponent;
+		flags &= Vst::kLatencyChanged;
+		flags &= Vst::kParamValuesChanged;
+	}
 
 	if (flags & Vst::kReloadComponent) {
 		PBD::Mutex::Lock pl (_process_lock, PBD::Mutex::NotLock);
-		if (!AudioEngine::instance ()->in_process_thread () && !_is_loading_state && !_restart_component_is_synced && !_process_offline) {
+		if (!AudioEngine::instance ()->in_process_thread () && !_restart_component_is_synced && !_process_offline) {
 			pl.acquire ();
 		} else {
 			assert (0); // a plugin should not call this while processing
@@ -1637,29 +1667,26 @@ VST3PI::restartComponent (int32 flags)
 	}
 	if (flags & Vst::kParamValuesChanged) {
 		PBD::Mutex::Lock pl (_process_lock, PBD::Mutex::NotLock);
-		if (!AudioEngine::instance ()->in_process_thread () && !_is_loading_state && !_restart_component_is_synced && !_process_offline) {
+		if (!AudioEngine::instance ()->in_process_thread () && !_restart_component_is_synced && !_process_offline) {
 			pl.acquire ();
 		}
 		update_shadow_data ();
 	}
 	if (flags & Vst::kLatencyChanged) {
-		/* https://forums.steinberg.net/t/reporting-latency-change/201601
-		 * mentions that the host plugin should be deactivated before querying
-		 * latency. However the official spec does not require this.
-		 *
-		 * However other implementations do not call setActive(false/true) when
-		 * the latency changes, and Ardour does not require it either, latency
-		 * changes are automatically picked up.
+#if 0
+		/* Note: If this is initiated by the AudioProcessor, we should also notify
+		 * and restart the EditController.
 		 */
-		PBD::Mutex::Lock pl (_process_lock, PBD::Mutex::NotLock);
-		if (!AudioEngine::instance ()->in_process_thread () && !_is_loading_state && !_restart_component_is_synced && !_process_offline) {
-			/* Some plugins (e.g BlendEQ) call this from the process,
-			 * IPlugProcessor::ProcessBuffers. In that case taking the
-			 * _process_lock would deadlock.
-			 */
-			pl.acquire ();
-		}
+		g_idle_add_full (G_PRIORITY_HIGH_IDLE, [](gpointer arg) -> gboolean {
+				VST3PI* self = (VST3PI*)arg;
+				self->deactivate ();
+				self->activate ();
+				return false;
+				},
+			this, NULL);
+#else
 		_plugin_latency.reset ();
+#endif
 	}
 	if (flags & Vst::kIoTitlesChanged) {
 		/* Input and/or Output bus titles have changed
@@ -1851,12 +1878,13 @@ VST3PI::activate ()
 		return false;
 	}
 
+	_plugin_latency = _processor->getLatencySamples ();
+
 	res = _processor->setProcessing (true);
 	if (!(res == kResultOk || res == kNotImplemented)) {
 		return false;
 	}
 
-	_plugin_latency.reset ();
 	_is_processing = true;
 	return true;
 }
@@ -2348,7 +2376,7 @@ VST3PI::request_bus_layout (uint32_t in, uint32_t aux_in, uint32_t out)
 		int32_t const n_chn = _bus_channel_cnt_in[bn];
 
 		Vst::SpeakerArrangement s = sa;
-		if (n_chn > 0) {
+		if (n_chn > 0 && sa != Vst::SpeakerArr::kMono) {
 			s &= ((uint64_t)1 << n_chn) - 1;
 		}
 
@@ -2377,7 +2405,7 @@ VST3PI::request_bus_layout (uint32_t in, uint32_t aux_in, uint32_t out)
 
 		Vst::SpeakerArrangement s = sa;
 
-		if (n_chn > 0) {
+		if (n_chn > 0 && sa != Vst::SpeakerArr::kMono) {
 			s &= ((uint64_t)1 << n_chn) - 1;
 		}
 
@@ -2428,8 +2456,8 @@ VST3PI::enable_io (std::vector<bool> const& ins, std::vector<bool> const& outs, 
 	/* check that settings have not changed */
 	assert (_n_bus_in == _component->getBusCount (Vst::kAudio, Vst::kInput));
 	assert (_n_bus_out == _component->getBusCount (Vst::kAudio, Vst::kOutput));
-	assert (_bus_info_in.size () == _n_bus_in);
-	assert (_bus_info_out.size () == _n_bus_out);
+	assert (_bus_info_in.size () == static_cast<size_t>(_n_bus_in));
+	assert (_bus_info_out.size () == static_cast<size_t>(_n_bus_out));
 
 	DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::enable_io: n_bus_in = %1 n_bus_out = %2\n", _n_bus_in, _n_bus_out));
 

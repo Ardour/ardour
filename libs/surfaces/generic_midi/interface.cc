@@ -25,12 +25,12 @@
 using namespace ARDOUR;
 
 static ControlProtocol*
-new_generic_midi_protocol (Session* s)
+new_generic_midi_protocol (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	GenericMidiControlProtocol* gmcp;
 
 	try {
-		gmcp =  new GenericMidiControlProtocol (*s);
+		gmcp =  new GenericMidiControlProtocol (*s, cpdi);
 	} catch (failed_constructor& err) {
 		return 0;
 	}
@@ -49,6 +49,18 @@ delete_generic_midi_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
+static std::vector<CPDeviceIdentifier>
+enumerate_generic_midi_protocol ()
+{
+	return GenericMidiControlProtocol::enumerate();
+}
+
+static std::vector<CPDeviceIdentifier>
+detected_generic_midi_protocol ()
+{
+	return GenericMidiControlProtocol::detected();
+}
+
 // Field names commented out by JE - 06-01-2010
 static ControlProtocolDescriptor generic_midi_descriptor = {
 	/* name       */ "Generic MIDI",
@@ -59,7 +71,9 @@ static ControlProtocolDescriptor generic_midi_descriptor = {
 	/* match usb  */ 0,
 	/* initialize */ new_generic_midi_protocol,
 	/* destroy    */ delete_generic_midi_protocol,
+	/* enumerate  */ enumerate_generic_midi_protocol,
+	/* detected   */ detected_generic_midi_protocol,
 };
 
-extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &generic_midi_descriptor; }
+extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { GenericMidiControlProtocol::init(); return &generic_midi_descriptor; }
 

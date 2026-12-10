@@ -28,7 +28,6 @@
 #include "pbd/error.h"
 #include "pbd/file_utils.h"
 #include "pbd/convert.h"
-#include "pbd/stl_delete.h"
 
 #include "ardour/debug.h"
 #include "ardour/filesystem_paths.h"
@@ -70,11 +69,14 @@ DeviceInfo::DeviceInfo()
 	, _has_meters (true)
 	, _has_separate_meters (false)
 	, _single_fader_follows_selection (false)
+	, _follows_selection (true)
 	, _device_type (MCU)
 #ifdef UF8
 	, _name (X_("UF8"))
+	, _manufacturer (X_("SSL"))
 #else
 	, _name (X_("Mackie Control Universal Pro"))
+	, _manufacturer (X_("Mackie"))
 #endif
 {
 	mackie_control_buttons ();
@@ -261,6 +263,13 @@ DeviceInfo::set_state (const XMLNode& node, int /* version */)
 		}
 	}
 
+	/* manufacturer is mandatory */
+	if ((child = node.child ("Manufacturer")) != 0) {
+		if (!child->get_property ("value", _manufacturer)) {
+			return -1;
+		}
+	}
+
 	/* strip count is mandatory */
 	if ((child = node.child ("Strips")) != 0) {
 		if (!child->get_property ("value", _strip_cnt)) {
@@ -274,6 +283,12 @@ DeviceInfo::set_state (const XMLNode& node, int /* version */)
 		child->get_property ("value", _single_fader_follows_selection);
 	} else {
 		_single_fader_follows_selection = false;
+	}
+
+	if ((child = node.child ("FollowsSelection")) != 0) {
+		child->get_property ("value", _follows_selection);
+	} else {
+		_follows_selection = true;
 	}
 
 	if ((child = node.child ("Extenders")) != 0) {
@@ -451,6 +466,14 @@ DeviceInfo::set_state (const XMLNode& node, int /* version */)
 		}
 	}
 
+	if ((child = node.child ("DeviceSendingPortRegex")) != 0) {
+		child->get_property ("value", _device_sending_port_regex);
+	}
+
+	if ((child = node.child ("DeviceReceivingPortRegex")) != 0) {
+		child->get_property ("value", _device_receiving_port_regex);
+	}
+
 	return 0;
 }
 
@@ -458,6 +481,12 @@ const string&
 DeviceInfo::name() const
 {
 	return _name;
+}
+
+const string&
+DeviceInfo::manufacturer() const
+{
+	return _manufacturer;
 }
 
 uint32_t
@@ -494,6 +523,12 @@ bool
 DeviceInfo::single_fader_follows_selection() const
 {
 	return _single_fader_follows_selection;
+}
+
+bool
+DeviceInfo::follows_selection() const
+{
+	return _follows_selection;
 }
 
 bool
@@ -593,6 +628,18 @@ DeviceInfo::has_touch_sense_faders () const
 	return _has_touch_sense_faders;
 }
 
+const std::string&
+DeviceInfo::device_receiving_port_regex() const
+{
+	return _device_receiving_port_regex;
+}
+
+const std::string&
+DeviceInfo::device_sending_port_regex() const
+{
+	return _device_sending_port_regex;
+}
+
 static const char * const devinfo_env_variable_name = "ARDOUR_MCP_PATH";
 static const char* const devinfo_dir_name = "mcp";
 static const char* const devinfo_suffix = ".device";
@@ -666,6 +713,12 @@ DeviceInfo::reload_device_info ()
 			device_info[di.name()] = di;
 		}
 	}
+}
+
+void
+DeviceInfo::set_follows_selection (bool yn)
+{
+	_follows_selection = yn;
 }
 
 std::ostream& operator<< (std::ostream& os, const MACKIE_NAMESPACE::DeviceInfo& di)

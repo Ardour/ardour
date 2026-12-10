@@ -29,6 +29,8 @@
 [all-floating-windows-are-dialogs]
   KDE quirks dialogs window hidden behind
 [allow-non-quarter-pulse]
+[apply-envelope-to-waveforms]
+  waveform envelope apply
 [ask-before-closing-last-window]
 [automation-edit-cancels-auto-hide]
   automation spill touch
@@ -257,6 +259,8 @@
   quirks visibility switch windows
 [vertical-region-gap]
   visual gap tracks spacing
+[vertical-summary-uses-track-colors]
+  summary scrollbar tracks colors
 [vkeybd-layout]
   virtual keyboard layout qwerty midi
 [waveform-cache-size]
@@ -275,6 +279,8 @@
   drag sensitivity sensitive move threshold
 [region-edit-disposition]
   region edit editing window windows pianoroll editor pane bottom lower
+[use-cross-cursor]
+  cross crosscursor cross-cursor MIDI cursor 
 
 [SECTION:Session]
 
@@ -338,6 +344,8 @@
   solo meterbridge
 [show-summary]
   summary show
+[show-vertical-summary]
+  vertical summary show
 [slave-timecode-offset]
   timecode synchronization offset
 [subframes-per-frame]
@@ -389,6 +397,8 @@
 [auto-return-target-list]
 [automation-follows-regions]
   automation follows regions
+[automation-follows-content]
+  automation follows content
 [automation-interval-msecs]
   automation
 [automation-thinning-factor]

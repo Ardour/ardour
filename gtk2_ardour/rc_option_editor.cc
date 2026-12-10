@@ -29,6 +29,8 @@
 #include "gtk2ardour-config.h"
 #endif
 
+#include <unordered_set>
+
 #include <cairo/cairo.h>
 
 #include <boost/algorithm/string.hpp>
@@ -36,7 +38,9 @@
 #include <ytkmm/liststore.h>
 #include <ytkmm/stock.h>
 #include <ytkmm/scale.h>
+#include <ytkmm/treestore.h>
 
+#include "gtkmm2ext/cell_renderer_button.h"
 #include "gtkmm2ext/keyboard.h"
 #include "gtkmm2ext/utils.h"
 #include "gtkmm2ext/gtk_ui.h"
@@ -1427,98 +1431,6 @@ protected:
 	virtual void port_changed () = 0;
 };
 
-class LTCPortSelectOption : public PortSelectOption
-{
-public:
-	LTCPortSelectOption (RCConfiguration* c, SessionHandlePtr* shp)
-		: PortSelectOption (c, shp,
-		                       _("The LTC generator output will be auto-connected to this port when a session is loaded."),
-		                       X_("ltc-output-port"),
-		                       _("LTC Output Port:"),
-		                       ARDOUR::DataType::AUDIO,
-		                       ARDOUR::PortFlags (ARDOUR::IsInput|ARDOUR::IsTerminal)) {
-		/* cannot call from parent due to the method being pure virtual */
-		update_port_combo ();
-	}
-
-	void port_changed ()
-	{
-		if (_ignore_change) {
-			return;
-		}
-		TreeModel::iterator active = _combo.get_active ();
-		string new_port = (*active)[_port_columns.full_name];
-		_rc_config->set_ltc_output_port (new_port);
-
-		if (!_shp->session()) {
-			return;
-		}
-		std::shared_ptr<Port> ltc_port = _shp->session()->ltc_output_port ();
-		if (!ltc_port) {
-			return;
-		}
-		if (ltc_port->connected_to (new_port)) {
-			return;
-		}
-
-		ltc_port->disconnect_all ();
-		if (!new_port.empty()) {
-			ltc_port->connect (new_port);
-		}
-	}
-
-	void update_selection ()
-	{
-		int n;
-		Gtk::TreeModel::Children children = _store->children();
-		Gtk::TreeModel::Children::iterator i = children.begin();
-		++i; /* skip "Disconnected" */
-
-		std::string const& pn = _rc_config->get_ltc_output_port ();
-		std::shared_ptr<Port> ltc_port;
-		if (_shp->session()) {
-			ltc_port = _shp->session()->ltc_output_port ();
-		}
-
-		PBD::Unwinder<bool> uw (_ignore_change, true);
-
-		/* try match preference with available port-names */
-		for (n = 1;  i != children.end(); ++i, ++n) {
-			string port_name = (*i)[_port_columns.full_name];
-			if (port_name == pn) {
-				_combo.set_active (n);
-				return;
-			}
-		}
-
-		/* Set preference to current port connection
-		 * (LTC is auto-connected at session load).
-		 */
-		if (ltc_port) {
-			i = children.begin();
-			++i; /* skip "Disconnected" */
-			for (n = 1;  i != children.end(); ++i, ++n) {
-				string port_name = (*i)[_port_columns.full_name];
-				if (ltc_port->connected_to (port_name)) {
-					_combo.set_active (n);
-					return;
-				}
-			}
-		}
-
-		if (pn.empty ()) {
-			_combo.set_active (0); /* disconnected */
-		} else {
-			/* The port is currently not available, retain preference */
-			TreeModel::Row row = *_store->append ();
-			row[_port_columns.full_name] = pn;
-			row[_port_columns.short_name] = (pn).substr ((pn).find (':') + 1);
-			_combo.set_active (n);
-		}
-	}
-
-};
-
 class TriggerPortSelectOption : public PortSelectOption
 {
 public:
@@ -1582,42 +1494,110 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 {
 	public:
 		ControlSurfacesOptions ()
-			: _ignore_view_change (0)
+			: active_heading (_("Active Surfaces"))
+			, devices_heading (_("Control Surfaces"))
+			, _ignore_view_change (0)
+			, _protocol_change (0)
 		{
-			_store = ListStore::create (_model);
-			_view.set_model (_store);
-			_view.append_column_editable (_("Enable"), _model.enabled);
-			_view.append_column (_("Control Surface Protocol"), _model.name);
-			_view.get_column(1)->set_resizable (true);
-			_view.get_column(1)->set_expand (true);
+			float scale = UIConfiguration::instance ().get_ui_scale();
 
-			Gtk::HBox* edit_box = manage (new Gtk::HBox);
-			edit_box->set_spacing(3);
-			edit_box->show ();
+			// Active Scroller
+			active_heading.add_to_page (this);
+			active_store = TreeStore::create (active_model);
+			active_store->set_sort_column(active_model.name, Gtk::SORT_ASCENDING);
+			active_view.set_model (active_store);
 
-			Label* label = manage (new Label);
-			label->set_text (_("Edit the settings for selected protocol (it must be ENABLED first):"));
-			edit_box->pack_start (*label, false, false);
-			label->show ();
+			auto click = [this](std::string const& path) {
+				Gtk::TreeModel::Row row = *(active_store->get_iter (path));
+				edit_btn_clicked(&active_view, &active_model, &row);
+			};
 
-			edit_button = manage (new Button(_("Show Protocol Settings")));
-			edit_button->signal_clicked().connect (sigc::mem_fun(*this, &ControlSurfacesOptions::edit_btn_clicked));
-			edit_box->pack_start (*edit_button, true, true);
-			edit_button->set_sensitive (false);
-			edit_button->show ();
+			active_view.append_column_editable (_("Enable"), active_model.enabled);
+			active_view.append_column (_("Control Surface"), active_model.device_name);
+			append_button (&active_view, active_model.has_editor, "Settings", click);
 
-			int const n = table.property_n_rows();
-			table.resize (n + 2, 3);
-			table.attach (_view, 0, 3, n, n + 1);
-			table.attach (*edit_box, 0, 3, n + 1, n + 2);
+			active_view.get_column(1)->set_resizable (true);
+			active_view.get_column(1)->set_expand (true);
+			active_view.set_headers_visible(false);
+
+			active_scroller.set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+			active_scroller.set_size_request(-1, 100 * scale);
+			active_scroller.add(active_view);
+
+			int n = table.property_n_rows();
+			table.attach (active_scroller, 0, 3, n, n + 1);
+
+			// Devices Scroller
+			devices_heading.add_to_page (this);
+			devices_store = TreeStore::create (devices_model);
+			devices_store->set_sort_column(devices_model.name, Gtk::SORT_ASCENDING);
+			devices_view.set_model (devices_store);
+
+			auto toggle = [this](std::string const& path) {
+				Gtk::TreeModel::Row row = *(devices_store->get_iter (path));
+				row[devices_model.enabled] = !row[devices_model.enabled];
+			};
+
+			append_toggle_row (&devices_view, devices_model.enabled, devices_model.is_device, devices_model.name, toggle);
+			devices_view.set_headers_visible(false);
+
+			devices_scroller.set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+			devices_scroller.set_size_request(-1, 300 * scale);
+			devices_scroller.add(devices_view);
+
+			n = table.property_n_rows();
+			table.attach (devices_scroller, 0, 3, n + 1, n + 2);
 
 			ControlProtocolManager& m = ControlProtocolManager::instance ();
 			m.ProtocolStatusChange.connect (protocol_status_connection, MISSING_INVALIDATOR,
-					std::bind (&ControlSurfacesOptions::protocol_status_changed, this, _1), gui_context());
+			                                std::bind (&ControlSurfacesOptions::protocol_status_changed, this, _1, _2), gui_context());
 
-			_store->signal_row_changed().connect (sigc::mem_fun (*this, &ControlSurfacesOptions::view_changed));
-			_view.signal_button_press_event().connect_notify (sigc::mem_fun(*this, &ControlSurfacesOptions::edit_clicked));
-			_view.get_selection()->signal_changed().connect (sigc::mem_fun (*this, &ControlSurfacesOptions::selection_changed));
+			active_store->signal_row_changed().connect (sigc::mem_fun (*this, &ControlSurfacesOptions::active_view_changed));
+			active_view.signal_button_press_event().connect_notify (sigc::bind(sigc::mem_fun(*this, &ControlSurfacesOptions::edit_clicked), &active_view, &active_model));
+			devices_store->signal_row_changed().connect (sigc::mem_fun (*this, &ControlSurfacesOptions::devices_view_changed));
+		}
+
+		template <class T, class U, class V>
+		Gtk::TreeViewColumn* append_toggle_row (TreeView* view, Gtk::TreeModelColumn<T> const& col_state, Gtk::TreeModelColumn<U> const& col_viz, Gtk::TreeModelColumn<V> const& col_text, sigc::slot<void, std::string> cb)
+		{
+			Gtk::TreeViewColumn* col = manage (new Gtk::TreeViewColumn ());
+			col->set_resizable (false);
+			col->set_expand (false);
+			col->set_spacing (8);
+
+			Gtk::CellRendererToggle* toggle_renderer = manage (new Gtk::CellRendererToggle());
+			toggle_renderer->property_activatable () = true;
+			toggle_renderer->property_radio ()       = false;
+			toggle_renderer->signal_toggled ().connect (cb);
+
+			col->pack_start(*toggle_renderer, false);
+			col->add_attribute (toggle_renderer->property_active (), col_state);
+			col->add_attribute (toggle_renderer->property_visible (), col_viz);
+
+			Gtk::CellRendererText* text_renderer = manage (new Gtk::CellRendererText());
+			text_renderer->property_mode() = Gtk::CELL_RENDERER_MODE_ACTIVATABLE;
+
+			col->pack_start(*text_renderer);
+			col->add_attribute (text_renderer->property_text (), col_text);
+
+			view->append_column (*col);
+			return col;
+		}
+
+		template <class U>
+		Gtk::TreeViewColumn* append_button (TreeView* view,  Gtk::TreeModelColumn<U> const& col_viz, std::string label, sigc::slot<void, std::string> cb)
+		{
+			Gtkmm2ext::CellRendererButton* button_renderer = manage (new Gtkmm2ext::CellRendererButton());
+			button_renderer->property_label () = label;
+			button_renderer->signal_clicked ().connect (cb);
+
+			Gtk::TreeViewColumn* col = manage (new Gtk::TreeViewColumn ("", *button_renderer));
+			col->set_resizable (false);
+			col->set_expand (false);
+			col->add_attribute (*button_renderer, "visible", col_viz);
+
+			view->append_column (*col);
+			return col;
 		}
 
 		void parameter_changed (std::string const &)
@@ -1627,49 +1607,171 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 
 		void set_state_from_config ()
 		{
-			_store->clear ();
+			_ignore_view_change++;
+			devices_store->clear ();
+
+			std::unordered_set<std::string> manufacturers;
 
 			ControlProtocolManager& m = ControlProtocolManager::instance ();
-			for (auto const& i : m.control_protocol_infos ()) {
-				TreeModel::Row r = *_store->append ();
-				r[_model.name] = i->name;
-				r[_model.enabled] = 0 != i->protocol;
-				r[_model.protocol_info] = i;
+			auto devices (m.devices());
+
+			for (auto const & cpdi : devices) {
+
+				TreeModel::Row manufacturer;
+				bool found = false;
+
+				ControlProtocolInfo* cpi = m.cpi_by_name (cpdi.protocol_name);
+				if (!cpi) {
+					continue;
+				}
+
+				TreeModel::Children rows = devices_store->children();
+
+				if (manufacturers.find (cpdi.manufacturer) != manufacturers.end()) {
+					/* Manufacturer already defined */
+					for (const auto& row : rows) {
+						if ((std::string)row[devices_model.name] == cpdi.manufacturer) {
+							found = true;
+							manufacturer = row;
+							break;
+						}
+					}
+				}
+
+				if (!found) {
+					/* top level manufacturer name */
+					manufacturers.insert(cpdi.manufacturer);
+					manufacturer = *devices_store->append ();
+					manufacturer[devices_model.name] = cpdi.manufacturer;
+				}
+
+				manufacturer[devices_model.is_device] = false;
+
+				TreeModel::Row device = *devices_store->append (manufacturer.children());
+				device[devices_model.name] = cpdi.device_name;
+				device[devices_model.enabled] = (bool) cpi->get_instance (cpdi);
+				device[devices_model.protocol_name] = cpdi.protocol_name;
+				device[devices_model.manufacturer] = cpdi.manufacturer;
+				device[devices_model.device_name] = cpdi.device_name;
+				device[devices_model.is_device] = true;
 			}
+			_ignore_view_change--;
 		}
 
 	private:
 
-		void protocol_status_changed (ControlProtocolInfo* cpi) {
+		class ControlSurfacesModelColumns : public TreeModelColumnRecord {
+		  public:
+
+			ControlSurfacesModelColumns ()
+			{
+				add (name);
+				add (enabled);
+				add (protocol_name);
+				add (manufacturer);
+				add (device_name);
+				add (is_device);
+				add (has_editor);
+			}
+
+			TreeModelColumn<string> name;
+			TreeModelColumn<bool> enabled;
+			TreeModelColumn<string> protocol_name;
+			TreeModelColumn<string> manufacturer;
+			TreeModelColumn<string> device_name;
+			TreeModelColumn<bool> is_device;
+			TreeModelColumn<bool> has_editor;
+		};
+
+		void update_active_view_for (CPDeviceIdentifier const & cpdi, ControlProtocol* instance, bool enabled) {
+			_ignore_view_change++;
+
+			if (enabled) {
+
+				assert (instance);
+				TreeModel::Row active_device = *(active_store->append ());
+				active_device[active_model.name] = cpdi.device_name;
+				active_device[active_model.enabled] = true;
+				active_device[active_model.protocol_name] = cpdi.protocol_name;
+				active_device[active_model.manufacturer] = cpdi.manufacturer;
+				active_device[active_model.device_name] = cpdi.device_name;
+				active_device[active_model.has_editor] = instance->has_editor ();
+
+			} else {
+
+				TreeModel::Children rows = active_store->children();
+
+				for (TreeModel::Children::iterator x = rows.begin(); x != rows.end(); ++x) {
+					CPDeviceIdentifier row_cpdi ((*x)[active_model.protocol_name], (*x)[active_model.manufacturer], (*x)[active_model.device_name]);
+					if (row_cpdi == cpdi) {
+						active_store->erase(x);
+						break;
+					}
+				}
+			}
+			_ignore_view_change--;
+		}
+
+		void protocol_status_changed (CPDeviceIdentifier const & cpdi, bool enabled) {
 			/* find the row */
-			TreeModel::Children rows = _store->children();
+			TreeModel::Children manufacturers = devices_store->children();
 
-			for (TreeModel::Children::iterator x = rows.begin(); x != rows.end(); ++x) {
-				string n = ((*x)[_model.name]);
+			/* First scan the treestore for cases of
+			 * 1-manufacturer-1-device-name to look for cpi->config
+			 * (the device name the protocol was just configured to
+			 * activate or deactivate.
+			 */
 
-				if ((*x)[_model.protocol_info] == cpi) {
+			ControlProtocolManager& m = ControlProtocolManager::instance ();
+			ControlProtocolInfo* cpi = m.cpi_by_name (cpdi.protocol_name);
+			ControlProtocol* cp =  cpi->get_instance (cpdi);
+			bool uav_needed = true;
+
+			for (const auto& mrow : manufacturers) {
+
+				CPDeviceIdentifier mrow_cpdi (mrow[devices_model.protocol_name], mrow[devices_model.manufacturer], mrow[devices_model.device_name]);
+
+				/* Here we handle the case of a 1:1
+				 * manufacturer:device_name pairing. Mark it as
+				 * (enabled|disabled) and update the active
+				 * list appropriately.
+				 */
+				if (mrow_cpdi == cpdi) {
+					_protocol_change++;
 					_ignore_view_change++;
-					(*x)[_model.enabled] = 0 != cpi->protocol;
+					mrow[devices_model.enabled] = enabled;
+					update_active_view_for (cpdi, cp, enabled);
+					uav_needed = false;
 					_ignore_view_change--;
-					selection_changed (); // update sensitivity
-					break;
+					_protocol_change--;
+				}
+
+				/* Now scan for matching devices in the cases
+				 * of 1-manufacturer-N-devices for a
+				 * cpi->config device name match.
+				 */
+				TreeModel::Children devices = mrow->children();
+
+				for (const auto& drow : devices) {
+
+					CPDeviceIdentifier drow_cpdi (drow[devices_model.protocol_name], drow[devices_model.manufacturer], drow[devices_model.device_name]);
+
+					if (drow_cpdi == cpdi) {
+						_protocol_change++;
+						_ignore_view_change++;
+						drow[devices_model.enabled] = enabled;
+						if (uav_needed) {
+							update_active_view_for (cpdi, cp, enabled);
+						}
+						_ignore_view_change--;
+						_protocol_change--;
+						return;
+					}
 				}
 			}
 		}
 
-		void selection_changed ()
-		{
-			//enable the Edit button when a row is selected for editing
-			TreeModel::Row row = *(_view.get_selection()->get_selected());
-			if (row && row[_model.enabled]) {
-				ControlProtocolInfo* cpi = row[_model.protocol_info];
-				edit_button->set_sensitive (cpi && cpi->protocol && cpi->protocol->has_editor ());
-			} else {
-				edit_button->set_sensitive (false);
-			}
-		}
-
-		void view_changed (TreeModel::Path const &, TreeModel::iterator const & i)
+		void active_view_changed (TreeModel::Path const &, TreeModel::iterator const & i)
 		{
 			TreeModel::Row r = *i;
 
@@ -1677,42 +1779,65 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 				return;
 			}
 
-			ControlProtocolInfo* cpi = r[_model.protocol_info];
-			if (!cpi) {
-				return;
-			}
+			ControlProtocolManager& m = ControlProtocolManager::instance ();
+			bool const should_be_enabled = r[active_model.enabled];
+			std::string nom = r[active_model.name];
 
-			bool const was_enabled = (cpi->protocol != 0);
-			bool const is_enabled = r[_model.enabled];
+			/* the active view can only be used to *deactivate*
+			 * instances, not to activate them.
+			 */
 
+			assert (!should_be_enabled);
 
-			if (was_enabled != is_enabled) {
+			string pn = r[active_model.protocol_name];
+			string mn = r[active_model.manufacturer];
+			string dn = r[active_model.device_name];
 
-				if (!was_enabled) {
-					ControlProtocolManager::instance().activate (*cpi);
-				} else {
-					ControlProtocolManager::instance().deactivate (*cpi);
-				}
-			}
-
-			selection_changed ();
+			m.user_deactivate (CPDeviceIdentifier (pn,mn,dn));
 		}
 
-		void edit_btn_clicked ()
+		void devices_view_changed (TreeModel::Path const & path, TreeModel::iterator const & i)
+		{
+			TreeModel::Row r = *i;
+
+			if (_ignore_view_change) {
+				return;
+			}
+
+
+			ControlProtocolManager& m = ControlProtocolManager::instance ();
+			CPDeviceIdentifier row_cpdi (r[devices_model.protocol_name], r[devices_model.manufacturer], r[devices_model.device_name]);
+			ControlProtocolInfo* cpi = m.cpi_by_name (row_cpdi.protocol_name);
+			ControlProtocol* cp = cpi->get_instance (row_cpdi);
+
+			if (!cp) {
+				if (m.user_activate (row_cpdi)) {
+					_ignore_view_change++;
+					r[devices_model.enabled] = false;
+					_ignore_view_change--;
+				}
+			} else {
+				m.user_deactivate (row_cpdi);
+			}
+		}
+
+		void edit_btn_clicked (TreeView* view, ControlSurfacesModelColumns* model, TreeModel::Row* row)
 		{
 			std::string name;
-			ControlProtocolInfo* cpi;
-			TreeModel::Row row;
 
-			row = *(_view.get_selection()->get_selected());
-			if (!row[_model.enabled]) {
+			if (!(*row)[model->enabled]) {
 				return;
 			}
-			cpi = row[_model.protocol_info];
-			if (!cpi || !cpi->protocol || !cpi->protocol->has_editor ()) {
+
+			ControlProtocolManager& m = ControlProtocolManager::instance ();
+			CPDeviceIdentifier row_cpdi ((*row)[active_model.protocol_name], (*row)[active_model.manufacturer], (*row)[active_model.device_name]);
+			ControlProtocolInfo* cpi = m.cpi_by_name (row_cpdi.protocol_name);
+			ControlProtocol* cp = cpi->get_instance (row_cpdi);
+			assert (cp);
+			if (!cp->has_editor()) {
 				return;
 			}
-			Box* box = (Box*) cpi->protocol->get_gui ();
+			Box* box = (Box*) cp->get_gui ();
 			if (!box) {
 				return;
 			}
@@ -1721,51 +1846,43 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 				return;
 			}
 			WindowTitle title (Glib::get_application_name());
-			title += row[_model.name];
+			title += (*row)[model->name];
 			title += _("Configuration");
 			/* once created, the window is managed by the surface itself (as ->get_parent())
 			 * Surface's tear_down_gui() is called on session close, when de-activating
 			 * or re-initializing a surface.
 			 * tear_down_gui() hides an deletes the Window if it exists.
 			 */
-			ArdourWindow* win = new ArdourWindow (*((Gtk::Window*) _view.get_toplevel()), title.get_string());
+			ArdourWindow* win = new ArdourWindow (*((Gtk::Window*) view->get_toplevel()), title.get_string());
 			win->set_title (_("Control Protocol Settings"));
 			win->add (*box);
 			box->show ();
 			win->present ();
 		}
 
-		void edit_clicked (GdkEventButton* ev)
+		void edit_clicked (GdkEventButton* ev, TreeView* view, ControlSurfacesModelColumns* model)
 		{
 			if (ev->type != GDK_2BUTTON_PRESS) {
 				return;
 			}
 
-			edit_btn_clicked();
+			TreeModel::Row row = *((view->get_selection()->get_selected()));
+			edit_btn_clicked (view, model, &row);
 		}
 
-		class ControlSurfacesModelColumns : public TreeModelColumnRecord
-	{
-		public:
-
-			ControlSurfacesModelColumns ()
-			{
-				add (name);
-				add (enabled);
-				add (protocol_info);
-			}
-
-			TreeModelColumn<string> name;
-			TreeModelColumn<bool> enabled;
-			TreeModelColumn<ControlProtocolInfo*> protocol_info;
-	};
-
-		Glib::RefPtr<ListStore> _store;
-		ControlSurfacesModelColumns _model;
-		TreeView _view;
+		Glib::RefPtr<TreeStore> active_store;
+		Glib::RefPtr<TreeStore> devices_store;
+		ControlSurfacesModelColumns active_model;
+		ControlSurfacesModelColumns devices_model;
+		TreeView devices_view;
+		TreeView active_view;
+		Gtk::ScrolledWindow active_scroller;
+		Gtk::ScrolledWindow devices_scroller;
+		OptionEditorHeading active_heading;
+		OptionEditorHeading devices_heading;
 		PBD::ScopedConnection protocol_status_connection;
 		uint32_t _ignore_view_change;
-		Gtk::Button* edit_button;
+		uint32_t _protocol_change;
 };
 
 class VideoTimelineOptions : public OptionEditorMiniPage
@@ -2021,7 +2138,7 @@ public:
 	{
 		/* Watch for changes made by the user to our members */
 		_visibility_group->VisibilityChanged.connect_same_thread (
-			_visibility_group_connection, sigc::bind (&VisibilityOption::changed, this)
+			_visibility_group_connection, sigc::mem_fun (*this, &VisibilityOption::changed)
 			);
 	}
 
@@ -2358,18 +2475,36 @@ MidiPortOptions::pretty_name_edit (std::string const & path, string const & new_
 	AudioEngine::instance()->set_port_pretty_name ((*iter)[midi_port_columns.fullname], new_text);
 }
 
+class NoteSpinOption : public SpinOption<int>
+{
+public:
+	NoteSpinOption (string const & id, string const & name, sigc::slot<int> g, sigc::slot<bool, int> s)
+		: SpinOption (id, name, g, s, 0, 127, 1, 12)
+	{
+		_note_name = Gtk::manage (new Gtk::Label (""));
+		box().pack_end (*_note_name, false, false);
+	}
+	void changed ()
+	{
+		SpinOption::changed ();
+		_note_name->set_text (ParameterDescriptor::midi_note_name (spin().get_value()).c_str());
 
+	}
+private:
+	Gtk::Label* _note_name;
+};
 
+/* *************** RCOptionEditor::RCOptionEditor ******************************/
 RCOptionEditor::RCOptionEditor ()
 	: OptionEditorContainer (Config)
 	  /* pack self-as-vbox into tabbable */
 	, Tabbable (_("Preferences"), X_("preferences"), this, /* detached by default */ false)
 	, _rc_config (Config)
 	, _mixer_strip_visibility ("mixer-element-visibility")
-	, _cairo_image_surface (0)
 {
 	UIConfiguration::instance().ParameterChanged.connect (sigc::mem_fun (*this, &RCOptionEditor::parameter_changed));
 	BoolOption* bo;
+	NoteSpinOption* nso;
 
 	/* GENERAL *****************************************************************/
 
@@ -2442,7 +2577,7 @@ RCOptionEditor::RCOptionEditor ()
 			sigc::mem_fun (*_rc_config, &RCConfiguration::set_implicit_selection_op_groups)
 			);
 	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(),
-			_("<b>When enabled</b> all selected tracks are assumed to be in a group. Operations like toggling solo, mute or changing gain are synchronized."));
+			_("<b>When enabled</b> all selected tracks are assumed to be in a group. Operations like toggling solo, mute or changing gain are synchronized in the Mixer GUI (control surfaces are not affected)."));
 
 	add_option (_("General"), bo);
 
@@ -2568,8 +2703,12 @@ RCOptionEditor::RCOptionEditor ()
 					sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_icon_set),
 					sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_icon_set)
 					);
-			for (vector<string>::const_iterator i = icon_sets.begin (); i != icon_sets.end (); ++i) {
-				io->add (*i, *i);
+			for (auto const& i : icon_sets) {
+				if (i == X_("default")) {
+					io->add (i, _("default"));
+				} else {
+					io->add (i, i);
+				}
 			}
 			add_option (_("Appearance"), io);
 		}
@@ -2638,6 +2777,18 @@ RCOptionEditor::RCOptionEditor ()
 	Gtkmm2ext::UI::instance()->set_tip (strobe->tip_widget(), _("If enabled, disables meters in editor &amp; mixer, running clock updates and most blinking."));
 	add_option (_("Appearance"), strobe);
 
+	ComboOption<Gtk::WindowPosition>* winpos = new ComboOption<Gtk::WindowPosition> (
+		     "default-window-position",
+		     _("Default location of new windows"),
+		     sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_default_window_position),
+		     sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_default_window_position)
+		     );
+	winpos->add (Gtk::WIN_POS_CENTER, _("Center of screen"));
+	winpos->add (Gtk::WIN_POS_MOUSE, _("Mouse position"));
+	winpos->add (Gtk::WIN_POS_CENTER_ALWAYS, _("Center of screen, really"));
+	winpos->add (Gtk::WIN_POS_CENTER_ON_PARENT, _("Center of parent window"));
+	add_option (_("Appearance"), winpos);
+
 	add_option (_("Appearance/Recorder"), new OptionEditorHeading (_("Input Meter Layout")));
 
 	ComboOption<InputMeterLayout>* iml = new ComboOption<InputMeterLayout> (
@@ -2670,6 +2821,14 @@ RCOptionEditor::RCOptionEditor ()
 			sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_color_regions_using_track_color),
 			sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_color_regions_using_track_color)
 			));
+
+	add_option (_("Appearance/Editor"),
+		    new BoolOption (
+			    "vertical-summary-uses-track-colors",
+				_("Use track colors in the vertical summary"),
+			    sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_vsummary_uses_track_colors),
+			    sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_vsummary_uses_track_colors)
+			    ));
 
 	add_option (_("Appearance/Editor"),
 			new BoolOption (
@@ -2841,6 +3000,14 @@ RCOptionEditor::RCOptionEditor ()
 	add_option (_("Appearance/Waveform"), wfsh);
 	add_option (_("Appearance/Waveform"), new OptionEditorBlank ());
 
+	add_option (_("Appearance/Waveform"),
+		 new BoolOption (
+			 "apply-envelope-to-waveforms",
+			 _("Apply region gain envelope to waveforms"),
+			 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_apply_envelope_to_waveforms),
+			 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_apply_envelope_to_waveforms)
+			 ));
+
 	/* The names of these controls must be the same as those given in MixerStrip
 	   for the actual widgets being controlled.
 	*/
@@ -2971,9 +3138,7 @@ RCOptionEditor::RCOptionEditor ()
 
 	/* size and scale */
 
-#if (!defined __APPLE__ || defined MIXBUS)
 	add_option (_("Appearance/Size and Scale"), new OptionEditorHeading (_("User Interface Size and Scale")));
-#endif
 
 #ifndef __APPLE__
 	/* font scaling does nothing with GDK/Quartz */
@@ -3115,6 +3280,8 @@ These settings will only take effect after %1 is restarted.\n\
 	add_option (_("Appearance/Quirks"), bo);
 #endif
 
+	add_option (_("Appearance/Quirks"), new OptionEditorHeading (_("Graphics Acceleration")));
+
 #ifdef __APPLE__
 	BoolOption* bco = new BoolOption (
 		"use-cocoa-invalidation",
@@ -3125,40 +3292,35 @@ These settings will only take effect after %1 is restarted.\n\
 
 	Gtkmm2ext::UI::instance()->set_tip (bco->tip_widget(), string_compose (_("When enabled, macOS is in charge of what areas of the GUI are redrawn.\nWhen disabled, %1 manages this by itself"), PROGRAM_NAME));
 	add_option (_("Appearance/Quirks"), bco);
-#endif
-
 	add_option (_("Appearance/Quirks"), new OptionEditorBlank ());
-#if (!defined USE_CAIRO_IMAGE_SURFACE || defined CAIRO_SUPPORTS_FORCE_BUGGY_GRADIENTS_ENVIRONMENT_VARIABLE || defined __APPLE__)
-	add_option (_("Appearance"), new OptionEditorHeading (_("Graphics Acceleration")));
 #endif
 
-#ifdef __APPLE__
-	ComboOption<AppleNSGLViewMode>* glmode = new ComboOption<AppleNSGLViewMode> (
-		"nsgl-view-mode",
-		_("Render Canvas on openGL texture (requires restart)"),
-		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_nsgl_view_mode),
-		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_nsgl_view_mode)
+	bo = new BoolOption (
+		"cairo-intermediate-surface",
+		_("Group rendering of canvas (requires restart)"),
+		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_cairo_intermediate_surface),
+		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_cairo_intermediate_surface)
 		);
-	glmode->add (NSGLHiRes, _("Yes, with Retina scaling"));
-	glmode->add (NSGLLoRes, _("Yes, low resolution"));
-	glmode->add (NSGLDisable, _("No"));
 
-	Gtkmm2ext::UI::instance()->set_tip (glmode->tip_widget(), string_compose (
-				_("Render editor canvas, on a openGL texture which may improve graphics performance.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
-	add_option (_("Appearance"), glmode);
+	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(), string_compose (
+#ifdef __APPLE__
+				_("Redirect canvas image compositing to an intermediate surface. This can improve rendering performance at the expense of Retina resoultion.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
+#else
+				_("Redirect canvas image compositing to an intermediate surface. This can improve rendering performance.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
 #endif
+	add_option (_("Appearance/Quirks"), bo);
 
 #ifndef USE_CAIRO_IMAGE_SURFACE
-	_cairo_image_surface = new BoolOption (
+	bo = new BoolOption (
 		"cairo-image-surface",
-		_("Use intermediate image-surface to render canvas (requires restart)"),
+		_("Use image-surface to render canvas (requires restart)"),
 		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_cairo_image_surface),
 		sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_cairo_image_surface)
 		);
 
-	Gtkmm2ext::UI::instance()->set_tip (_cairo_image_surface->tip_widget(), string_compose (
+	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(), string_compose (
 				_("Render large parts of the application user-interface in software, instead of using 2D-graphics acceleration.\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
-	add_option (_("Appearance"), _cairo_image_surface);
+	add_option (_("Appearance/Quirks"), bo);
 #endif
 
 #ifdef CAIRO_SUPPORTS_FORCE_BUGGY_GRADIENTS_ENVIRONMENT_VARIABLE
@@ -3170,20 +3332,8 @@ These settings will only take effect after %1 is restarted.\n\
 		);
 
 	Gtkmm2ext::UI::instance()->set_tip (bgo->tip_widget(), string_compose (_("Disables hardware gradient rendering on buggy video drivers (\"buggy gradients patch\").\nThis requires restarting %1 before having an effect"), PROGRAM_NAME));
-	add_option (_("Appearance"), bgo);
+	add_option (_("Appearance/Quirks"), bgo);
 #endif
-
-	ComboOption<Gtk::WindowPosition>* winpos = new ComboOption<Gtk::WindowPosition> (
-		     "default-window-position",
-		     _("Default location of new windows"),
-		     sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_default_window_position),
-		     sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_default_window_position)
-		     );
-	winpos->add (Gtk::WIN_POS_CENTER, _("Center of screen"));
-	winpos->add (Gtk::WIN_POS_MOUSE, _("Mouse position"));
-	winpos->add (Gtk::WIN_POS_CENTER_ALWAYS, _("Center of screen, really"));
-	winpos->add (Gtk::WIN_POS_CENTER_ON_PARENT, _("Center of parent window"));
-	add_option (_("Appearance"), winpos);
 
 #if ENABLE_NLS
 
@@ -3223,7 +3373,7 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Appearance/Regions"),
 	     new BoolComboOption (
-		     "show-region-gain-envelopes",
+		     "show-region-gain",
 		     _("Show gain envelopes in audio regions"),
 		     _("in all modes"),
 		     _("only in Draw and Internal Edit modes"),
@@ -3318,6 +3468,15 @@ These settings will only take effect after %1 is restarted.\n\
 		     sigc::mem_fun (*_rc_config, &RCConfiguration::get_automation_follows_regions),
 		     sigc::mem_fun (*_rc_config, &RCConfiguration::set_automation_follows_regions)
 		     ));
+
+	add_option (_("Editor"),
+		new BoolOption (
+		    "automation-follows-content",
+		    _("Move region automation and envelope when audio content is shifted"),
+		    sigc::mem_fun (*_rc_config, &RCConfiguration::get_automation_follows_content),
+		    sigc::mem_fun (*_rc_config, &RCConfiguration::set_automation_follows_content)
+		    ));
+
 
 	bo = new BoolOption (
 		     "new-automation-points-on-lane",
@@ -3585,6 +3744,14 @@ These settings will only take effect after %1 is restarted.\n\
 		            sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_use_note_bars_for_velocity)
 		            ));
 
+	add_option (_("Appearance/Editor"),
+	            new BoolOption (
+		            "use-cross-cursor",
+		            _("Use cross-cursor when editing MIDI"),
+		            sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_use_cross_cursor),
+		            sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_use_cross_cursor)
+		            ));
+
 	auto midi_color_mode = new ComboOption<ARDOUR::ColorMode> (
 		"default-midi-note-color-mode",
 		_("Default MIDI note colors"),
@@ -3663,24 +3830,22 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("MIDI"), new OptionEditorHeading (_("Default Visible Note Range")));
 
-	const std::string legal_midi_name_chars = S_("legal characters for MIDI note names|ABCDEFG#1234567890");
+	nso = new NoteSpinOption ("default-lower-midi-note",  _("Default lower visible MIDI note"),
+	                          sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_default_lower_midi_note),
+	                          sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_default_lower_midi_note)
+	                          );
+	add_option (_("MIDI"), nso);
 
-	mrl_option = new EntryOption ("lower-midi-note", _("Default lower visible MIDI note"),
-	                                           sigc::mem_fun (*this, &RCOptionEditor::get_default_lower_midi_note),
-	                                           sigc::mem_fun (*this, &RCOptionEditor::set_default_lower_midi_note));
-	mrl_option->set_valid_chars (legal_midi_name_chars);
-
-	mru_option = new EntryOption ("lower-midi-note", _("Default upper visible MIDI note"),
-	                                           sigc::mem_fun (*this, &RCOptionEditor::get_default_upper_midi_note),
-	                                           sigc::mem_fun (*this, &RCOptionEditor::set_default_upper_midi_note));
-	mru_option->set_valid_chars (legal_midi_name_chars);
+	nso = new NoteSpinOption ("default-upper-midi-note", _("Default upper visible MIDI note"),
+	                          sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_default_upper_midi_note),
+	                          sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_default_upper_midi_note)
+	                          );
+	add_option (_("MIDI"), nso);
 
 	SpinOption<int>* mnh_option = new SpinOption<int> ("max-note-height", _("Maximum note height"),
 	                                                   sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_max_note_height),
 	                                                   sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_max_note_height),
 	                                                   10, 40, 1, 5);
-	add_option (_("MIDI"), mrl_option);
-	add_option (_("MIDI"), mru_option);
 	add_option (_("MIDI"), mnh_option);
 
 	/* MIDI PORTs */
@@ -3813,7 +3978,6 @@ These settings will only take effect after %1 is restarted.\n\
 	psc->add (2.0, _("2.0 seconds"));
 	add_option (_("Transport"), psc);
 
-
 	bo = new BoolOption ("mark-at-pgm-change",
 	                     _("Create a marker when a MIDI program change is received (and RECORDING)"),
 	                     sigc::mem_fun (*_rc_config, &RCConfiguration::get_mark_at_pgm_change),
@@ -3858,7 +4022,6 @@ These settings will only take effect after %1 is restarted.\n\
 	Gtkmm2ext::UI::instance()->set_tip (bo->tip_widget(),
 					    (_("<b>When enabled</b> the loop button does not start playback but forces playback to always play the loop\n\n"
 					       "<b>When disabled</b> the loop button starts playing the loop, but stop then cancels loop playback")));
-
 
 	add_option (_("Transport"), bo);
 
@@ -4003,8 +4166,6 @@ These settings will only take effect after %1 is restarted.\n\
 		 _("Specify the Peak Volume of the generated LTC signal in dBFS. A good value is  0dBu ^= -18dBFS in an EBU calibrated system"));
 
 	add_option (_("Transport/Generate"), _ltc_volume_slider);
-
-	add_option (_("Transport/Generate"), new LTCPortSelectOption (_rc_config, this));
 
 	add_option (_("Transport/Generate"), new OptionEditorHeading (_("MIDI Time Code (MTC) Generator")));
 
@@ -4941,7 +5102,7 @@ These settings will only take effect after %1 is restarted.\n\
 		     sigc::mem_fun (*_rc_config, &RCConfiguration::set_auto_analyse_audio)
 		     ));
 
-	add_option (S_("Preferences|Metering"), new OptionEditorHeading (_("Realtime Analyzer"))); 
+	add_option (S_("Preferences|Metering"), new OptionEditorHeading (_("Realtime Analyzer")));
 
 	ComboOption<uint32_t>* rta = new ComboOption<uint32_t> (
 	  "max-active-rta",
@@ -4957,7 +5118,6 @@ These settings will only take effect after %1 is restarted.\n\
 	rta->add ( 0, _("No Limit"));
 
 	add_option (S_("Preferences|Metering"), rta);
-
 
 	/* PERFORMANCE **************************************************************/
 
@@ -5222,10 +5382,6 @@ These settings will only take effect after %1 is restarted.\n\
 	parameter_changed ("open-gui-after-adding-plugin");
 	parameter_changed ("use-monitor-bus");
 
-#ifdef __APPLE__
-	parameter_changed ("use-opengl-view");
-#endif
-
 	XMLNode* node = ARDOUR_UI::instance()->preferences_settings();
 	if (node) {
 		/* gcc4 complains about ambiguity with Gtk::Widget::set_state
@@ -5406,42 +5562,4 @@ RCOptionEditor::get_state () const
 	XMLNode* node = new XMLNode (X_("Preferences"));
 	node->add_child_nocopy (Tabbable::get_state());
 	return *node;
-}
-
-std::string
-RCOptionEditor::get_default_lower_midi_note ()
-{
-	return ParameterDescriptor::midi_note_name (UIConfiguration::instance().get_default_lower_midi_note());
-}
-
-bool
-RCOptionEditor::set_default_lower_midi_note (std::string str)
-{
-	int note = ParameterDescriptor::midi_note_num (str);
-
-	if (note < 0) {
-		mru_option->set_state_from_config ();
-		return false;
-	}
-
-	return UIConfiguration::instance().set_default_lower_midi_note (note);
-}
-
-std::string
-RCOptionEditor::get_default_upper_midi_note ()
-{
-	return ParameterDescriptor::midi_note_name (UIConfiguration::instance().get_default_upper_midi_note());
-}
-
-bool
-RCOptionEditor::set_default_upper_midi_note (std::string str)
-{
-	int note = ParameterDescriptor::midi_note_num (str);
-
-	if (note < 0) {
-		mru_option->set_state_from_config ();
-		return false;
-	}
-
-	return UIConfiguration::instance().set_default_upper_midi_note (note);
 }

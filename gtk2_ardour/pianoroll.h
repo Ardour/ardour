@@ -29,17 +29,21 @@
 #include "widgets/eventboxext.h"
 
 #include "cue_editor.h"
+#include "slipdraggable.h"
 
 namespace Gtk {
 	class Widget;
 	class HScrollbar;
+	class ScrolledWindow;
 }
 
 namespace ArdourCanvas {
 	class Box;
+	class Button;
 	class Canvas;
 	class Container;
 	class GtkCanvasViewport;
+	class Icon;
 	class PianoRollHeader;
 	class ScrollGroup;
 	class Widget;
@@ -74,7 +78,7 @@ struct ControllerControls : public Gtk::HBox {
 	void set_editing (bool);
 };
 
-class Pianoroll : public CueEditor
+class Pianoroll : public CueEditor, public SlipDraggable
 {
   public:
 	enum EditingPolicy {
@@ -83,7 +87,7 @@ class Pianoroll : public CueEditor
 	};
 
 
-	Pianoroll (std::string const & name, bool with_transport_controls = false, bool expandable = false);
+	Pianoroll (std::string const & name, bool with_transport_controls = false, bool expandable = false, bool single_region = false);
 	~Pianoroll ();
 
 	Gtk::Widget& contents ();
@@ -106,22 +110,30 @@ class Pianoroll : public CueEditor
 	bool canvas_cue_end_event (GdkEvent* event, ArdourCanvas::Item*);
 	bool canvas_bg_event (GdkEvent* event, ArdourCanvas::Item*);
 	bool automation_group_event (GdkEvent* event, Evoral::Parameter);
+	bool automation_close_event (GdkEvent* event, Evoral::Parameter);
+	bool automation_clear_event (GdkEvent* event, Evoral::Parameter);
 
 	int32_t get_grid_beat_divisions (Editing::GridType gt) const { return 1; }
 	int32_t get_grid_music_divisions (Editing::GridType gt) const { return 1; }
 
 	std::shared_ptr<ARDOUR::MidiTrack> midi_track() const;
 
-	void add_region (std::shared_ptr<ARDOUR::Region>, std::shared_ptr<ARDOUR::MidiTrack>);
+	void add_region (std::shared_ptr<ARDOUR::Region>, std::shared_ptr<ARDOUR::Track>);
+	void replace_region (std::shared_ptr<ARDOUR::Region>, std::shared_ptr<ARDOUR::MidiTrack>);
+	void remove_regions ();
+	void clear_regions ();
 	void remove_region (std::shared_ptr<ARDOUR::Region>);
 	void set_region (std::shared_ptr<ARDOUR::Region>);
+
+	void drag_start() {}
+	void drag_end() {}
+	std::shared_ptr<ARDOUR::Region> region() const { return _region; }
 
 	double max_extents_scale() const { return 1.2; }
 	void set_samples_per_pixel (samplecnt_t);
 
-	void set_mouse_mode (Editing::MouseMode, bool force = false);
-
 	void midi_action (void (MidiView::*method)());
+	void midi_action (void (PianorollMidiView::*method)());
 
 	std::list<SelectableOwner*> selectable_owners();
 	void select_all_within (Temporal::timepos_t const &, Temporal::timepos_t const &, double, double, std::list<SelectableOwner*> const &, ARDOUR::SelectionOperation, bool);
@@ -169,21 +181,31 @@ class Pianoroll : public CueEditor
 	void note_left ();
 
 	struct AutomationLane {
-		AutomationLane (std::string const &, ArdourCanvas::Item*, uint32_t nth);
+		AutomationLane (Evoral::Parameter const &, Pianoroll const &, ArdourCanvas::Item*, uint32_t nth);
 		~AutomationLane ();
 
 		double height() const { return group->height(); }
+		void deduce_color (uint32_t nth);
 
 		ArdourCanvas::Rectangle* group;
+		ArdourCanvas::Container* label_group;
 		ArdourCanvas::Text* label;
+		ArdourCanvas::Line* label_separator;
+		ArdourCanvas::Icon* close_x;
+		ArdourCanvas::Button* clear_button;
 	};
 
 	void add_automation_lane (Evoral::Parameter const & param);
 	void remove_automation_lane (Evoral::Parameter const & param);
+	void clear_automation_lane (Evoral::Parameter const & param);
 
-	bool get_midi_chord (int root_pitch, std::vector<int>& pitches) const;
+	bool get_midi_chord (int root_pitch, std::vector<int>& pitches, bool& arpeggiate) const;
 
-	void midi_view_selection_changed ();
+	void our_midi_view_selection_changed ();
+	void set_inspector_visibility (bool);
+
+	typedef std::map<std::shared_ptr<ARDOUR::Region>, PianorollMidiView*> RegionMidiViewMap;
+	RegionMidiViewMap get_region_view_map () {return region_view_map;}
 
   protected:
 	Temporal::timepos_t snap_to_grid (Temporal::timepos_t const & start,
@@ -198,6 +220,7 @@ class Pianoroll : public CueEditor
 	bool button_press_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool button_press_handler_1 (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool button_press_handler_2 (ArdourCanvas::Item*, GdkEvent*, ItemType);
+	bool button_press_handler_3 (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool button_release_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool button_press_dispatch (GdkEventButton*);
 	bool button_release_dispatch (GdkEventButton*);
@@ -207,6 +230,8 @@ class Pianoroll : public CueEditor
 	bool key_press_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool key_release_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 
+	bool data_group_event_handler (GdkEvent* ev);
+
 	void escape ();
 	void session_going_away ();
 
@@ -214,6 +239,7 @@ class Pianoroll : public CueEditor
 	ARDOUR::ColorMode color_mode() const { return _color_mode; }
 
 	void motion_track (ArdourCanvas::Duple const &);
+	std::string parameter_name (Evoral::Parameter const &) const;
 
  private:
 	ArdourCanvas::Ruler*     bbt_ruler;
@@ -224,7 +250,9 @@ class Pianoroll : public CueEditor
 	ARDOUR::ColorMode _color_mode;
 
 	ArdourWidgets::ArdourButton size_button;
+	ArdourWidgets::ArdourButton automation_button;
 	bool expandable;
+	bool single_region;
 	void toggle_size();
 
 	ArdourWidgets::ArdourDropdown region_dropdown;
@@ -243,7 +271,6 @@ class Pianoroll : public CueEditor
 
 	PianorollMidiBackground* bg;
 
-	typedef std::map<std::shared_ptr<ARDOUR::Region>, PianorollMidiView*> RegionMidiViewMap;
 	RegionMidiViewMap region_view_map;
 	void region_going_away (std::weak_ptr<ARDOUR::Region> region);
 
@@ -298,12 +325,15 @@ class Pianoroll : public CueEditor
 	void visible_channel_changed ();
 
 	void map_transport_state ();
+	void session_located ();
+	void position_playhead_cursor (samplepos_t pos);
 
 	void update_tempo_based_rulers ();
 	void update_rulers() { update_tempo_based_rulers (); }
 
 	Gtk::Menu _region_context_menu;
 	void popup_region_context_menu (ArdourCanvas::Item* item, GdkEvent* event);
+	void popup_control_point_context_menu (ArdourCanvas::Item* item, GdkEvent* event);
 
 	void set_note_selection (uint8_t note);
 	void add_note_selection (uint8_t note);
@@ -318,14 +348,10 @@ class Pianoroll : public CueEditor
 
 	void manage_possible_header (Gtk::Allocation& alloc);
 
-	void show_count_in (std::string const &);
-	void hide_count_in ();
-
 	void instant_save ();
 	void parameter_changed (std::string param);
 	void set_from_rsu (RegionUISettings&);
 
-	Gtk::Menu* get_single_region_context_menu ();
 	MidiViews midiviews_from_region_selection (RegionSelection const &) const;
 
 	void setup_colors ();
@@ -337,16 +363,28 @@ class Pianoroll : public CueEditor
 	Evoral::Parameter automation_by_y (double y);
 
 	MidiInspector* midi_inspector;
+	Gtk::ScrolledWindow* inspector_scroller;
 	void replace_chord (std::vector<int> intervals);
 	void invert_selected_chord (bool up);
 	void drop_selected_chord (std::vector<int> which_notes);
-	void add_semitone_interval (int semitones);
 
 	ARDOUR::Quantize* get_quantize_op ();
 	sigc::connection selection_connection;
 
+	Gtk::Menu* build_automation_menu ();
+	void automation_button_clicked ();
 	void show_automation_for_all ();
-	std::string parameter_name (Evoral::Parameter const &) const;
 	static void build_midi_controller_name_map ();
 	static std::map<std::string,std::string> controller_name_map;
+
+	ArdourWidgets::ArdourButton inspector_button;
+	void inspector_button_clicked ();
+
+	void set_sensitivities ();
+	PianorollMidiView* empty_view;
+
+	void button_selection (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type);
+	bool set_selected_control_point_from_click (bool press, ARDOUR::SelectionOperation op = ARDOUR::SelectionSet);
+	ControlPoint*      clicked_control_point;
+	bool               _control_point_toggled_on_press;
 };

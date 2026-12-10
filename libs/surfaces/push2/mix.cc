@@ -28,6 +28,10 @@
 #include "pbd/search_path.h"
 #include "pbd/enumwriter.h"
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "midi++/parser.h"
 
 #include "temporal/time.h"

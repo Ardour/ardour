@@ -1,7 +1,7 @@
 ardour {
 	["type"]    = "dsp",
-	name        = "SinGen",
-	category    = "Instrument",
+	name        = "Sine Wave Signal Generator",
+	category    = "Utility",
 	license     = "MIT",
 	author      = "Ardour Team",
 	description = [[Simple sine wave generator with gain and frequency controls]]
@@ -52,21 +52,43 @@ local fo = 0
 local ao = 0
 
 function dsp_run (ins, outs, n_samples)
-	local ctrl = CtrlPorts:array() --call parameters
+	local ctrl = CtrlPorts:array() -- get parameters
 	
-	local a = {} --init array
-	local f = ctrl[1] or 1000
-	local amp =  low_pass_filter_param(ao, ARDOUR.DSP.dB_to_coefficient(ctrl[2]), 0.02)
+	local f = ctrl[1]
+	local amp =  low_pass_filter_param (ao, ARDOUR.DSP.dB_to_coefficient(ctrl[2]), 0.02)
 	local inc = f / r
 
+	-- [[
+	local a = {} -- init output array
 	for s = 1, n_samples do --fill table with fragments of a sine wave
 		p = p + inc
 		a[s] = amp * math.sin(p * (2 * math.pi))
 	end
-	
-	for c = 1,#outs do
-		outs[c]:set_table(a, n_samples) --passes array into buffer
+
+	if #outs > 0 then
+		outs[1]:set_table(a, n_samples) -- copy array into buffer
+		for c = 2, #outs do -- memcopy to additional outputs
+			ARDOUR.DSP.copy_vector (outs[c], outs[1], n_samples)
+		end
 	end
+	-- ]]
+
+	--[[ -- Alternative Implmentation
+	if #outs > 0 then
+		local a = outs[1]:array()
+		for s = 1, n_samples do --fill table with fragments of a sine wave
+			p = p + inc
+			a[s] = amp * math.sin(p * (2 * math.pi))
+		end
+	end
+
+	for c = 2, #outs do
+		ARDOUR.DSP.copy_vector (outs[c], outs[1], n_samples)
+	end
+	--]]
+
+	-- keep phase between 0 and 2 Pi.
+	if p > 1 then p = p - math.floor (p) end
 	
 	if (f ~= fo) or (a ~= ao) then
 		self:queue_draw()

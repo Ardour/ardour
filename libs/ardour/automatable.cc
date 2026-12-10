@@ -213,7 +213,7 @@ Automatable::get_parameter_string (Evoral::Parameter param, bool just_name) cons
 	} else if (param.type() == InsertReturnLevel) {
 		return _("Return");
 	} else if (param.type() == TrimAutomation) {
-		return _("Trim");
+		return S_("Gain|Trim");
 	} else if (param.type() == MainOutVolume) {
 		return _("Master Volume");
 	} else if (param.type() == MuteAutomation) {
@@ -432,7 +432,7 @@ Automatable::protect_automation ()
 			l->set_automation_state (Off);
 			break;
 		case Latch:
-			/* fallthrough */
+			[[fallthrough]];
 		case Touch:
 			l->set_automation_state (Play);
 			break;

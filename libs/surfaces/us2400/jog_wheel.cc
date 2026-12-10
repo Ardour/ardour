@@ -18,6 +18,10 @@
 
 #include <cmath>
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "ardour/session.h"
 
 #include "jog_wheel.h"

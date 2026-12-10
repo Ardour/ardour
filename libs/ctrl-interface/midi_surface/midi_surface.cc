@@ -18,6 +18,10 @@
 
 #include <regex>
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "pbd/debug.h"
 #include "pbd/i18n.h"
 
@@ -37,13 +41,13 @@ using namespace PBD;
 
 #include "pbd/abstract_ui.inc.cc" // instantiate template
 
-MIDISurface::MIDISurface (ARDOUR::Session& s, std::string const & namestr, std::string const & port_prefix, bool use_pad_filter)
-	: ControlProtocol (s, namestr)
-	, AbstractUI<MidiSurfaceRequest> (namestr)
+MIDISurface::MIDISurface (ARDOUR::Session& s, CPDeviceIdentifier const & cpdi, bool use_pad_filter)
+	: ControlProtocol (s, cpdi)
+	, AbstractUI<MidiSurfaceRequest> (cpdi.device_name)
 	, with_pad_filter (use_pad_filter)
 	, _in_use (false)
 	, _data_required (false)
-	, port_name_prefix (port_prefix)
+	, port_name_prefix (cpdi.device_name)
 	, _connection_state (ConnectionState (0))
 {
 }
@@ -129,7 +133,7 @@ MIDISurface::ports_acquire ()
 	AsyncMIDIPort* asp;
 
 	asp = dynamic_cast<AsyncMIDIPort*> (_input_port);
-	asp->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (this, &MIDISurface::midi_input_handler), _input_port));
+	asp->xthread().set_receive_handler (sigc::bind (sigc::mem_fun (*this, &MIDISurface::midi_input_handler), _input_port));
 	asp->xthread().attach (main_loop()->get_context());
 
 	return 0;

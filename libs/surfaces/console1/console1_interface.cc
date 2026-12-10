@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 Holger Dehnhardt <holger@dehnhardt.org>
+ * Copyright (C) 2026 Holger Dehnhardt <holger@dehnhardt.org>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,12 +25,12 @@ using namespace ARDOUR;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_console1 (Session* s)
+new_console1 (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	Console1* console1 = 0;
 
 	try {
-		console1 =  new Console1 (*s);
+		console1 =  new Console1 (*s, cpdi);
 	} catch (failed_constructor& err) {
 		delete console1;
 		console1 = 0;
@@ -46,6 +46,12 @@ delete_console1 (ControlProtocol* cp)
 	delete cp;
 }
 
+static std::vector<CPDeviceIdentifier>
+enumerate_console1 ()
+{
+	return {CPDeviceIdentifier ("Softube Console1", "Softube", "Console1")};
+}
+
 static ControlProtocolDescriptor console1_descriptor = {
 	/* name :              */   "Softube Console1",
 	/* id :                */   "uri://ardour.org/surfaces/console1:0",
@@ -55,6 +61,8 @@ static ControlProtocolDescriptor console1_descriptor = {
 	/* match usb           */   0,
 	/* initialize :        */   new_console1,
 	/* destroy :           */   delete_console1,
+	/* enumerate :         */   enumerate_console1,
+	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &console1_descriptor; }

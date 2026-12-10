@@ -28,12 +28,12 @@ using namespace PBD;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_maschine2 (Session* s)
+new_maschine2 (Session* s, CPDeviceIdentifier const & cpdi)
 {
 	Maschine2* m2 = 0;
 
 	try {
-		m2 = new Maschine2 (*s);
+		m2 = new Maschine2 (*s, cpdi);
 	}
 	catch (std::exception & e) {
 		PBD::error << "Failed to instantiate Maschine2: " << e.what() << endmsg;
@@ -51,6 +51,12 @@ delete_maschine2 (ControlProtocol* cp)
 	delete cp;
 }
 
+static std::vector<CPDeviceIdentifier>
+enumerate_maschine2 ()
+{
+	return { CPDeviceIdentifier ("NI Maschine2", "Native Instruments", "Maschine 2") };
+}
+
 static ControlProtocolDescriptor maschine2_descriptor = {
 	/* name       */ "NI Maschine2",
 	/* id         */ "uri://ardour.org/surfaces/maschine2:0",
@@ -60,6 +66,8 @@ static ControlProtocolDescriptor maschine2_descriptor = {
 	/* match usb  */ 0,
 	/* initialize */ new_maschine2,
 	/* destroy    */ delete_maschine2,
+	/* enumerate  */ enumerate_maschine2,
+	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &maschine2_descriptor; }

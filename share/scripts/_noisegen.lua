@@ -1,7 +1,7 @@
 ardour {
 	["type"]    = "dsp",
 	name        = "NoiseGen",
-	category    = "Instrument",
+	category    = "Utility",
 	license     = "MIT",
 	author      = "Ardour Team",
 	description = [[Noise Generator (v-1.02)]]

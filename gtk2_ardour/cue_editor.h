@@ -94,7 +94,6 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	virtual void set_samples_per_pixel (samplecnt_t);
 	void reposition_and_zoom (samplepos_t, double);
 
-	void set_mouse_mode (Editing::MouseMode, bool force = false);
 	/** Step the mouse mode onto the next or previous one.
 	 * @param next true to move to the next, otherwise move to the previous
 	 */
@@ -116,6 +115,7 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	void catch_pending_show_region ();
 
 	std::pair<Temporal::timepos_t,Temporal::timepos_t> max_zoom_extent() const;
+	std::pair<Temporal::timepos_t,Temporal::timepos_t> get_context_extent() const;
 
 	void full_zoom_clicked();
 	void zoom_to_show (std::pair<Temporal::timepos_t,Temporal::timepos_t> const &);
@@ -123,9 +123,13 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	bool ruler_event (GdkEvent*);
 
 	virtual void set_show_source (bool);
+	virtual void add_region (std::shared_ptr<ARDOUR::Region>, std::shared_ptr<ARDOUR::Track>) {}
+	virtual void remove_regions() {}
 	virtual void set_region (std::shared_ptr<ARDOUR::Region>);
 	virtual void set_track (std::shared_ptr<ARDOUR::Track>);
 	virtual void set_trigger (ARDOUR::TriggerReference&);
+
+	virtual void set_inspector_visibility (bool) {}
 
 	virtual void maybe_update () = 0;
 
@@ -142,9 +146,16 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 
 	void set_horizontal_position (double);
 
+	void set_overlay_text (std::string const &);
+	void hide_overlay_text ();
+	void show_overlay_text ();
+
+	void set_ruler_shift (samplecnt_t);
+
   protected:
 	ArdourCanvas::GtkCanvasViewport _canvas_viewport;
 	ArdourCanvas::GtkCanvas& _canvas;
+	ArdourCanvas::Text* overlay_text;
 	ARDOUR::TriggerReference ref;
 	std::shared_ptr<ARDOUR::Region> _region;
 	std::shared_ptr<ARDOUR::Track>  _track;
@@ -249,13 +260,13 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 
 	virtual void manage_possible_header (Gtk::Allocation&) {}
 
-	sigc::connection count_in_connection;
+	PBD::ScopedConnection count_in_connection;
 	Temporal::Beats count_in_to;
 
-	void count_in (Temporal::timepos_t, unsigned int);
+	void count_in (Temporal::Beats);
 	void maybe_set_count_in ();
-	virtual void show_count_in (std::string const &) = 0;
-	virtual void hide_count_in () = 0;
+	void show_count_in (std::string const &);
+	void hide_count_in ();
 
 	void data_captured (samplecnt_t);
 	virtual bool idle_data_captured () = 0;
@@ -280,4 +291,8 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 
 	void initialize_region_ui_settings (RegionUISettings&);
 	void add_region_ui_settings (PBD::ID const &, RegionUISettings&);
+
+	samplecnt_t ruler_shift;
+
+	virtual bool canvas_scroll_event (GdkEventScroll*);
 };

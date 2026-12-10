@@ -67,7 +67,7 @@
 #include "pbd/openuri.h"
 #include "pbd/types_convert.h"
 #include "pbd/file_utils.h"
-#include <pbd/localtime_r.h>
+#include "pbd/localtime_r.h"
 #include "pbd/pthread_utils.h"
 #include "pbd/replace_all.h"
 #include "pbd/scoped_file_descriptor.h"
@@ -352,10 +352,10 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 {
 	Gtkmm2ext::init (localedir);
 
+	UIConfiguration::instance().post_gui_init ();
+
 	Splash::instance()->exists(); // create splash
 	flush_pending ();
-
-	UIConfiguration::instance().post_gui_init ();
 
 	if (ARDOUR::handle_old_configuration_files (std::bind (ask_about_configuration_copy, _1, _2, _3))) {
 
@@ -857,6 +857,7 @@ ARDOUR_UI::~ARDOUR_UI ()
 		delete secondary_clock; secondary_clock = 0;
 		delete _process_thread; _process_thread = 0;
 		delete meterbridge; meterbridge = 0;
+		delete save_as_dialog; save_as_dialog = 0;
 		delete duplicate_routes_dialog; duplicate_routes_dialog = 0;
 		delete trigger_page; trigger_page = 0;
 		delete recorder; recorder = 0;
@@ -1416,7 +1417,7 @@ ARDOUR_UI::update_disk_space()
 		/* Available space is unknown */
 		format_disk_space_label (-1);
 	} else if (opt_samples.value_or (0) == max_samplecnt) {
-		format_disk_space_label (max_samplecnt);
+		format_disk_space_label (static_cast<float>(max_samplecnt));
 	} else {
 		rec_enabled_streams = 0;
 		_session->foreach_route (this, &ARDOUR_UI::count_recenabled_streams, false);
@@ -1442,12 +1443,7 @@ ARDOUR_UI::update_timecode_format ()
 		std::shared_ptr<TimecodeTransportMaster> tcmaster;
 		std::shared_ptr<TransportMaster> tm = TransportMasterManager::instance().current();
 
-		/* it should be impossible for tm to be NULL, but there anecdotal evidence
-		 * that it can be when re-starting the engine under some circumstances.
-		 */
-		assert (tm);
-
-		if (tm && (tm->type() == LTC || tm->type() == MTC) && (tcmaster = std::dynamic_pointer_cast<TimecodeTransportMaster>(tm)) != 0 && tm->locked()) {
+		if (tm && (tm->type() == LTC || tm->type() == MTC || tm->type() == WallClock) && (tcmaster = std::dynamic_pointer_cast<TimecodeTransportMaster>(tm)) != 0 && tm->locked()) {
 			matching = (tcmaster->apparent_timecode_format() == _session->config.get_timecode_format());
 		} else {
 			matching = true;
@@ -3019,12 +3015,11 @@ ARDOUR_UI::pending_state_dialog ()
 	ArdourDialog dialog (_("Crash Recovery"), true);
 	Label  message (string_compose (_("\
 This session appears to have been modified\n\
-without save, or in middle of recording when\n\
-%1 or the computer was shutdown.\n\
+without being saved or in the middle of recording\n\
+when %1 or the computer was shutdown.\n\
 \n\
 %1 can recover any changes for\n\
-you, or it can ignore it. Please decide\n\
-what you would like to do.\n"), PROGRAM_NAME));
+you or it can ignore them.\n"), PROGRAM_NAME));
 	image->set_alignment(ALIGN_CENTER, ALIGN_START);
 	hbox->pack_start (*image, PACK_EXPAND_WIDGET, 12);
 	hbox->pack_end (message, PACK_EXPAND_PADDING, 12);

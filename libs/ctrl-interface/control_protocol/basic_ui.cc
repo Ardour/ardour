@@ -23,6 +23,10 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "pbd/memento_command.h"
 
 #include "temporal/tempo.h"
@@ -502,22 +506,70 @@ BasicUI::apply_mixer_scene (int idx)
 void
 BasicUI::undo ()
 {
-	access_action ("Editor/undo");
+	access_action ("EditorEditing/undo");
 }
 
 void
 BasicUI::redo ()
 {
-	access_action ("Editor/redo");
+	access_action ("EditorEditing/redo");
 }
 
 void
 BasicUI::toggle_all_rec_enables ()
 {
-	if (session->get_record_enabled()) {
-		// session->record_disenable_all ();
-	} else {
-		// session->record_enable_all ();
+	session->toggle_all_tracks_record_enabled ();
+}
+
+/* Essentially:
+   1) Arm/disarm tracks, 2) master record enable/disable, 3) transport start/stop
+   (e.g. it might:
+   - arm all tracks if none are armed, record enable,
+   and start recording
+   - disarm all tracks, and transport stop)
+*/
+void
+BasicUI::arm_tracks_toggle_punch ()
+{
+	if (!transport_rolling()) {
+		/* enable all rec-enabled tracks if there are none */
+		if (!session->have_rec_enabled_track()) {
+			toggle_all_rec_enables();
+		}
+		/* rec-enable if it is disabled */
+		if (session->record_status() == Disabled) {
+			rec_enable_toggle();
+		}
+		/* start transport */
+		transport_play();
+	}
+	else {
+		/* stop transport (master rec disabled during this) */
+		transport_stop();
+		/* disable all rec-enabled tracks */
+		if (session->have_rec_enabled_track()) {
+			toggle_all_rec_enables();
+		}
+	}
+}
+
+/* Same thing as arm_tracks_toggle_punch,
+   aside from the fact it does not arm tracks.
+*/
+void
+BasicUI::toggle_punch ()
+{
+	if (!transport_rolling()) {
+		/* rec-enable if it is disabled */
+		if (session->record_status() == Disabled) {
+			rec_enable_toggle();
+		}
+		/* start transport */
+		transport_play();
+	}
+	else {
+		/* stop transport (master rec disabled during this) */
+		transport_stop();
 	}
 }
 

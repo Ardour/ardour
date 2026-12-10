@@ -52,6 +52,7 @@
 #include "pbd/openuri.h"
 #include "pbd/strsplit.h"
 #include "pbd/unwind.h"
+#include "pbd/natsort.h"
 
 #include "ardour/filesystem_paths.h"
 #include "ardour/profile.h"
@@ -113,6 +114,7 @@ KeyEditor::KeyEditor ()
 	filter_entry.set_icon_from_pixbuf (icon);
 	filter_entry.set_icon_tooltip_text (_("Click to reset search string"));
 	filter_entry.signal_search_string_updated ().connect (sigc::mem_fun (*this, &KeyEditor::search_string_updated));
+	filter_entry.set_alignment (0.0);
 	vpacker.pack_start (filter_entry, false, false);
 
 	Label* hint = manage (new Label (_("To remove a shortcut, select an action then press this: ")));
@@ -269,6 +271,7 @@ KeyEditor::Tab::Tab (KeyEditor& ke, string const & str, Bindings* b)
 	view.get_column(2)->set_visible (false);
 	view.set_tooltip_column(2);
 	data_model->set_sort_column (owner.sort_column,  owner.sort_type);
+	data_model->set_sort_func(owner.sort_column, sigc::mem_fun(*this, &Tab::name_sorter));
 	data_model->signal_sort_column_changed().connect (sigc::mem_fun (*this, &Tab::sort_column_changed));
 
 	signal_map().connect (sigc::mem_fun (*this, &Tab::tab_mapped));
@@ -481,6 +484,15 @@ KeyEditor::Tab::sort_column_changed ()
 	}
 }
 
+int
+KeyEditor::Tab::name_sorter (Gtk::TreeModel::iterator a, Gtk::TreeModel::iterator b) const
+{
+	std::string const& n1 = (*a)[columns.name];
+	std::string const& n2 = (*b)[columns.name];
+
+	return natcmp (n1.c_str(), n2.c_str());
+}
+
 void
 KeyEditor::Tab::tab_mapped ()
 {
@@ -517,19 +529,29 @@ KeyEditor::Tab::visible_func(const Gtk::TreeModel::const_iterator& iter) const
 		return false;
 	}
 
-	if (owner.filter_string.find ("k:") == string::npos) {
-		// search name
-		std::string name = (*iter)[columns.name];
-		boost::to_lower (name);
-		if (name.find (owner.filter_string) != std::string::npos) {
-			return true;
-		}
-	} else {
+	if (owner.filter_string.find ("k:") ==  0) {
 		string s = owner.filter_string.substr (2);
+		s.erase(0,s.find_first_not_of(" \n\r\t"));
 		// search binding
 		std::string binding = (*iter)[columns.binding];
 		boost::to_lower (binding);
 		if (binding.find (s) != std::string::npos) {
+			return true;
+		}
+	} else 	if (owner.filter_string.find ("p:") == 0) {
+		string s = owner.filter_string.substr (2);
+		s.erase(0,s.find_first_not_of(" \n\r\t"));
+		// search path
+		std::string name = (*iter)[columns.path];
+		boost::to_lower (name);
+		if (name.find (s) != std::string::npos) {
+			return true;
+		}
+	} else {
+		// search name
+		std::string name = (*iter)[columns.name];
+		boost::to_lower (name);
+		if (name.find (owner.filter_string) != std::string::npos) {
 			return true;
 		}
 	}

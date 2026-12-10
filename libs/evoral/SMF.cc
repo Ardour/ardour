@@ -40,7 +40,7 @@
 #include "evoral/SMF.h"
 #include "evoral/midi_util.h"
 
-#ifdef COMPILER_MSVC
+#if defined COMPILER_MSVC && !defined WAF_BUILD
 extern double round(double x);
 #endif
 
@@ -55,6 +55,7 @@ SMF::SMF()
 	, _n_note_on_events (0)
 	, _has_pgm_change (false)
 	, _num_channels (0)
+	, _for_export (false)
 	{};
 
 SMF::~SMF()
@@ -533,13 +534,13 @@ SMF::append_event_delta (uint32_t delta_t, uint32_t size, const uint8_t* buf, ev
 	 */
 
 	uint8_t const c = buf[0] & 0xf0;
-	bool const store_id = (
-		c == MIDI_CMD_NOTE_ON ||
-		c == MIDI_CMD_NOTE_OFF ||
-		c == MIDI_CMD_NOTE_PRESSURE ||
-		c == MIDI_CMD_PGM_CHANGE ||
-		(c == MIDI_CMD_CONTROL && (buf[1] == MIDI_CTL_MSB_BANK || buf[1] == MIDI_CTL_LSB_BANK))
-	                       );
+	bool const store_id = (!_for_export && (
+		                       (c == MIDI_CMD_NOTE_ON ||
+		                        c == MIDI_CMD_NOTE_OFF ||
+		                        c == MIDI_CMD_NOTE_PRESSURE ||
+		                        c == MIDI_CMD_PGM_CHANGE ||
+		                        (c == MIDI_CMD_CONTROL && (buf[1] == MIDI_CTL_MSB_BANK || buf[1] == MIDI_CTL_LSB_BANK))
+			                       )));
 
 	if (store_id && note_id >= 0) {
 		int idlen;
@@ -634,6 +635,8 @@ SMF::end_write (string const & path)
 			 (void) smf_track_add_eot_pulses (trk, their_pulses);
 		}
 	}
+
+	std::cerr << "SMF::end write with for export = " << _for_export << std::endl;
 
 	if (smf_save(_smf, f) != 0) {
 		fclose(f);
@@ -796,17 +799,17 @@ SMF::load_markers ()
 					allow_empty = true;
 					break;
 				case 0x01: // "Text:"
-					/* fallthtough */
+					[[fallthrough]];
 				case 0x02: // "Copyright:"
-					/* fallthtough */
+					[[fallthrough]];
 				case 0x03: // "Sequence/Track Name:"
-					/* fallthtough */
+					[[fallthrough]];
 				case 0x04: // "Instrument:"
-					/* fallthtough */
+					[[fallthrough]];
 				case 0x08: // "Program Name:"
-					/* fallthtough */
+					[[fallthrough]];
 				case 0x09: // "Device (Port) Name:"
-					/* fallthtough */
+					[[fallthrough]];
 				default:
 					continue;
 			}
@@ -851,7 +854,9 @@ SMF::tempo_map (bool& provided) const
 	}
 
 	Meter last_meter (4, 4);
+	Temporal::Tempo last_tempo (120, 4);
 	bool have_initial_meter = false;
+	bool have_initial_tempo = false;
 	bool empty (true);
 	new_map->smf_begin ();
 
@@ -877,8 +882,11 @@ SMF::tempo_map (bool& provided) const
 			bbt = new_map->bbt_at (timepos_t (beats));
 		}
 
-		TempoPoint* tp = new TempoPoint (*new_map, tempo, sc, beats, bbt);
-		new_map->smf_add (*tp);
+		if (!have_initial_tempo || !(tempo == last_tempo)) {
+			TempoPoint* tp = new TempoPoint (*new_map, tempo, sc, beats, bbt);
+			new_map->smf_add (*tp);
+			have_initial_tempo = true;
+		}
 
 		if (!have_initial_meter || !(meter == last_meter)) {
 			MeterPoint* mp = new MeterPoint (*new_map, meter, sc, beats, bbt);
@@ -887,6 +895,7 @@ SMF::tempo_map (bool& provided) const
 		}
 
 		last_meter = meter;
+		last_tempo = tempo;
 		empty = false;
 	}
 	new_map->smf_end();

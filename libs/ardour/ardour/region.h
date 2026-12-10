@@ -145,8 +145,8 @@ public:
 	timepos_t position ()  const { return _length.val().position(); }
 	timepos_t start ()     const { return _start.val(); }
 	timecnt_t length ()    const { return _length.val(); }
-	timepos_t end()        const;
-	timepos_t nt_last()    const { return end().decrement(); }
+	timepos_t end_position()        const;
+	timepos_t nt_last()    const { return end_position().decrement(); }
 
 	virtual timecnt_t tail () const { return timecnt_t (0); }
 
@@ -165,10 +165,11 @@ public:
 	timepos_t source_length (uint32_t n) const;
 	uint32_t   max_source_level () const;
 
-	/* these two are valid ONLY during a StateChanged signal handler */
+	/* these 3 are valid ONLY during a StateChanged signal handler */
 
 	timepos_t last_position () const { return _last_length.position(); }
 	timecnt_t last_length ()   const { return _last_length; }
+	timepos_t last_start ()    const { return _last_start; }
 
 	samplecnt_t ancestral_start_sample ()  const { return _ancestral_start.val().samples(); }
 	samplecnt_t ancestral_length_samples () const { return _ancestral_length.val().samples(); }
@@ -283,6 +284,7 @@ public:
 	bool sync_marked ()      const { return _sync_marked; }
 	bool external ()         const { return _external; }
 	bool import ()           const { return _import; }
+	bool transient ()        const;
 
 	Trimmable::CanTrim can_trim () const;
 
@@ -670,6 +672,7 @@ private:
 	PBD::Property<bool>        _contents; // type is irrelevant
 
 	timecnt_t             _last_length;
+	timepos_t             _last_start;
 	mutable RegionEditState _first_edit;
 	layer_t                 _layer;
 

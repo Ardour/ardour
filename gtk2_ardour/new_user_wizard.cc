@@ -71,10 +71,6 @@ using namespace PBD;
 using namespace ARDOUR;
 using namespace ARDOUR_UI_UTILS;
 
-#ifdef __APPLE__
-extern void set_default_cocoa_invalidation (); // cocoacarbon.mm
-#endif
-
 NewUserWizard::NewUserWizard ()
 	: _splash_pushed (false)
 	, config_modified (false)
@@ -123,13 +119,6 @@ NewUserWizard::required ()
 	if (Glib::file_test (ARDOUR::been_here_before_path (), Glib::FILE_TEST_EXISTS)) {
 		return false;
 	}
-#ifdef __APPLE__
-	/* since we cannot use std::optional<bool> as UI_CONFIG_VARIABLE
-	 * this is likely the best place for a special case..
-	 */
-	set_default_cocoa_invalidation ();
-#endif
-
 	return true;
 }
 
@@ -322,7 +311,7 @@ don't have any samples, just leave this setting as it is.\n\n\
 
 	Gtkmm2ext::add_volume_shortcuts (*clip_lib_chooser);
 	clip_lib_chooser->set_title (_("Default sample library location"));
-	clip_lib_chooser->set_current_folder (ARDOUR::platform_default_clip_library_dir());
+	clip_lib_chooser->set_current_folder (ARDOUR::clip_library_dir(true));
 	clip_lib_chooser->signal_selection_changed().connect (sigc::mem_fun (*this, &NewUserWizard::clip_lib_changed));
 	clip_lib_chooser->show ();
 

@@ -25,6 +25,10 @@
 #include <ytkmm/stock.h>
 #include <ytkmm/table.h>
 
+#if defined COMPILER_MSVC && defined WAF_BUILD
+#define NOMINMAX
+#endif
+
 #include "gtkmm2ext/actions.h"
 #include "gtkmm2ext/gtk_ui.h"
 #include "gtkmm2ext/utils.h"
@@ -586,8 +590,14 @@ void
 Tabbable::showhide_att_bottom (bool yn)
 {
 	if (yn) {
+		if (!(_panelayout & PaneBottom)) {
+			content_att_bottom.get_parent()->show ();
+		}
 		content_att_bottom.show ();
 	} else {
+		if (!(_panelayout & PaneBottom)) {
+			content_att_bottom.get_parent()->hide ();
+		}
 		content_att_bottom.hide ();
 	}
 
