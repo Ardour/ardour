@@ -5052,51 +5052,71 @@ struct TrackViewStripableSorter
   }
 };
 
+static int
+tav_distance (TrackViewList const& list, TimeAxisView* from, TimeAxisView* to, TimeAxisView* self)
+{
+	auto first = std::find (list.begin (), list.end(), from);
+	auto last  = std::find (list.begin (), list.end(), to);
+	int  rv    = 0;
+		while (first != last) {
+			/* skip hidden tracks and neighboring selected tracks that move along.
+			 * When moving up (self == to) we also need to count ourselves
+			 * (think: reverse iterator: incement before this test).
+			 */
+			if ((*first)->marked_for_display() && (!(*first)->selected () || *first == self)) {
+				++rv;
+			}
+			++first;
+		}
+	return rv;
+}
+
 void
 Editor::maybe_move_tracks ()
 {
-	for (auto & tv : track_views) {
+	/* assume track_views are sorted:
+	 * track_views.sort (TrackViewStripableSorter ());
+	 */
+	int distance = 0;
+	bool seen_drag = false;
 
-		if (!tv->marked_for_display () || (tv == track_drag->track)) {
+	for (auto & tv : track_views) {
+		if (tv == track_drag->track) {
+			seen_drag = true;
+		}
+
+		if (!tv->marked_for_display () || tv->selected ()) {
 			continue;
 		}
 
-		/* find the track the mouse pointer is within, and if
-		 * we're in the upper or lower half of it (depending on
-		 * drag direction, move the spacer.
-		 */
-
 		if (track_drag->current >= tv->y_position() && track_drag->current < (tv->y_position() + tv->effective_height())) {
-
-			if (track_drag->bump_track == tv) {
-				/* already bumped for this track */
-				break;
-			}
-
-			if (track_drag->direction < 0) {
-
-				/* dragging up */
-
+			if (!seen_drag) {
+				/* we need to move the track up.
+				 * Only do this when in the top-half of this track
+				 */
 				if (track_drag->current < (tv->y_position() + (tv->effective_height() / 2))) {
-					/* in top half of this track, move spacer */
-					track_drag->bump_track = tv;
-					move_selected_tracks (true);
-					track_drag->did_reorder = true;
+					distance = -tav_distance (track_views, tv, track_drag->track, track_drag->track); 
+					break;
 				}
-
-			} else if (track_drag->direction > 0) {
-
-				/* dragging down */
-
+			} else {
+				/* We need to move the track down
+				 * Only do this when in the top-half of this track
+				 */
 				if (track_drag->current > (tv->y_position() + (tv->effective_height() / 2))) {
-					track_drag->bump_track = tv;
-					move_selected_tracks (false);
-					track_drag->did_reorder = true;
+					distance = tav_distance (track_views, track_drag->track, tv, track_drag->track); 
+					break;
 				}
 			}
-
-			break;
 		}
+	}
+
+	while (distance > 0) {
+		--distance;
+		move_selected_tracks (false);
+	}
+	while (distance < 0) {
+		++distance;
+		move_selected_tracks (true);
 	}
 }
 
@@ -5757,9 +5777,8 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 		track_drag->have_predrag_cursor = true;
 	}
 
-	track_drag->bump_track = nullptr;
 	track_drag->previous = yo;
-	track_drag->start = yo;
+	track_drag->current = yo;
 }
 
 void
@@ -5771,7 +5790,6 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 	if (track_drag->first_move) {
 
 		/* move threshold */
-
 		if (abs (yo - track_drag->previous) < (int) (4 * UIConfiguration::instance().get_ui_scale())) {
 			return;
 		}
@@ -5791,18 +5809,6 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 	}
 
 	track_drag->current = yo;
-
-	if (track_drag->current > track_drag->previous) {
-		if (track_drag->direction != 1) {
-			track_drag->bump_track = nullptr;
-			track_drag->direction = 1;
-		}
-	} else if (track_drag->current < track_drag->previous) {
-		if (track_drag->direction != -1) {
-			track_drag->bump_track = nullptr;
-			track_drag->direction = -1;
-		}
-	}
 
 	if (track_drag->current == track_drag->previous) {
 		return;
