@@ -160,7 +160,7 @@ ARDOUR_UI::update_ssc_status ()
 	auto stc = ControlProtocolManager::instance().supported_surface_callbacks ();
 	Glib::RefPtr<Gtk::Action> act = ActionManager::get_action ("Main", "surface-callback-create-session");
 	if (act) {
-		if (find (stc.begin(), stc.end(), CreateSession) != stc.end()) {
+		if (session() && session()->empty() && (find (stc.begin(), stc.end(), CreateSession) != stc.end())) {
 			act->set_sensitive (true);
 		} else {
 			act->set_sensitive (false);
