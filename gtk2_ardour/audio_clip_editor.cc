@@ -597,7 +597,7 @@ AudioClipEditor::set_spp_from_length (samplecnt_t len)
 	EC_LOCAL_TEMPO_SCOPE;
 
 	if (_visible_canvas_width) {
-		set_samples_per_pixel (floor (len / _visible_canvas_width));
+		set_samples_per_pixel (ceil (len / _visible_canvas_width));
 	}
 }
 

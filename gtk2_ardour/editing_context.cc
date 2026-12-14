@@ -2910,11 +2910,6 @@ EditingContext::reset_zoom (samplecnt_t spp)
 	std::pair<timepos_t, timepos_t> ext = max_zoom_extent();
 	samplecnt_t p = (ext.second.samples() - ext.first.samples())  / _track_canvas_width;
 
-	if (spp == 0) {
-		/* less samples than pixels */
-		spp = 1;
-	}
-
 	if (p == 0) {
 		/* Less samples to display than there are pixels, use spp = 1 */
 		p = 1;
@@ -2923,6 +2918,11 @@ EditingContext::reset_zoom (samplecnt_t spp)
 
 	if (spp > max_extents_pp) {
 		spp = max_extents_pp;
+	}
+
+	if (spp == 0) {
+		/* less samples than pixels */
+		spp = 1;
 	}
 
 	if (spp == samples_per_pixel) {

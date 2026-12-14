@@ -3799,7 +3799,7 @@ void
 Editor::reposition_and_zoom (samplepos_t pos, double spp)
 {
 	pending_visual_change.add (VisualChange::ZoomLevel);
-	pending_visual_change.samples_per_pixel = spp;
+	pending_visual_change.samples_per_pixel = std::max (1.0, spp);
 
 	pending_visual_change.add (VisualChange::TimeOrigin);
 	pending_visual_change.time_origin = pos;
