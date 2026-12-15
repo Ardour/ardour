@@ -25,6 +25,7 @@
 #include "pbd/stateful.h"
 
 #include "control_protocol/visibility.h"
+#include "ardour/libardour_visibility.h"
 
 class XMLNode;
 
@@ -35,7 +36,7 @@ class Stripable;
 class ControlProtocolInfo;
 class ControlProtocolManager;
 
-class LIBCONTROLCP_API CPDeviceIdentifier
+class LIBARDOUR_API CPDeviceIdentifier
 {
   public:
 
@@ -91,4 +92,4 @@ typedef std::vector<std::shared_ptr<ARDOUR::Stripable> >  StrongStripableNotific
 
 } /* namespace */
 
-std::ostream & operator<< (std::ostream & o, ARDOUR::CPDeviceIdentifier const &);
+LIBARDOUR_API std::ostream & operator<< (std::ostream & o, ARDOUR::CPDeviceIdentifier const &);
