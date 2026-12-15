@@ -1183,6 +1183,9 @@ LuaBindings::common (lua_State* L)
 		.addData ("progress", const_cast<float InterThreadInfo::*>(&InterThreadInfo::progress))
 		.endClass ()
 
+		.deriveClass <AnalysisFeatureList, std::list<samplepos_t>> ("AnalysisFeatureList")
+		.endClass ()
+
 		.beginClass <TimelineRange> ("TimelineRange")
 		.addConstructor <void (*) (Temporal::timepos_t, Temporal::timepos_t, uint32_t)> ()
 		.addFunction ("length", &TimelineRange::length)
