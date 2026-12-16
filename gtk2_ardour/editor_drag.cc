@@ -5243,7 +5243,7 @@ FeatureLineDrag::finished (GdkEvent*, bool)
 void
 FeatureLineDrag::aborted (bool)
 {
-	//_line->reset ();
+	_arv->region_changed (ARDOUR::Properties::valid_transients);
 }
 
 RubberbandSelectDrag::RubberbandSelectDrag (EditingContext& ec, ArdourCanvas::Item* i, std::function<bool(GdkEvent*,timepos_t const &)> cf)
