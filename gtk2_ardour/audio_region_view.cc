@@ -295,8 +295,6 @@ AudioRegionView::~AudioRegionView ()
 {
 	in_destructor = true;
 
-	RegionViewGoingAway (this); /* EMIT_SIGNAL */
-
 	for (vector<ScopedConnection*>::iterator i = _data_ready_connections.begin(); i != _data_ready_connections.end(); ++i) {
 		delete *i;
 	}
@@ -305,6 +303,8 @@ AudioRegionView::~AudioRegionView ()
 	for (list<std::pair<samplepos_t, ArdourCanvas::Line*> >::iterator i = feature_lines.begin(); i != feature_lines.end(); ++i) {
 		delete ((*i).second);
 	}
+
+	RegionViewGoingAway (this); /* EMIT_SIGNAL */
 
 	/* all waveviews etc will be destroyed when the group is destroyed */
 }
