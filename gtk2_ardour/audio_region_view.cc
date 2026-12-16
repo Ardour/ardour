@@ -344,7 +344,7 @@ AudioRegionView::region_changed (const PropertyChange& what_changed)
 	if (what_changed.contains (ARDOUR::Properties::envelope_active)) {
 		envelope_active_changed ();
 	}
-	if (what_changed.contains (ARDOUR::Properties::valid_transients)) {
+	if (what_changed.contains (ARDOUR::Properties::valid_transients) || what_changed.contains (ARDOUR::Properties::user_transients)) {
 		transients_changed ();
 	}
 }
@@ -525,8 +525,7 @@ AudioRegionView::reset_width_dependent_items (double pixel_width)
 	_region->transients (analysis_features);
 
 	if (feature_lines.size () != analysis_features.size ()) {
-		cerr << "postponed freature line update.\n"; // XXX
-		// AudioRegionView::transients_changed () will pick up on this
+		transients_changed ();
 		return;
 	}
 
