@@ -206,6 +206,8 @@ class LIBARDOUR_API Stripable : public SessionObject,
 
 	uint32_t folder_level() const { return _folder_level; }
 	void set_folder_parent (std::shared_ptr<Folder>);
+	std::shared_ptr<Folder> folder_parent() const { return _folder_parent.lock(); }
+	std::shared_ptr<Folder> top_folder_parent() const;
 	PBD::Signal<void()> FolderChanged;
 
   protected:
