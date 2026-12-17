@@ -67,6 +67,26 @@ Stripable::set_folder_parent (std::shared_ptr<Folder> f)
 	FolderChanged(); /* EMIT SIGNAL */
 }
 
+std::shared_ptr<Folder>
+Stripable::top_folder_parent() const
+{
+	/* It is an error to call this on a Stripable that does not have a
+	 * folder parent
+	 */
+	std::shared_ptr<Folder> pf = _folder_parent.lock();
+	assert (pf);
+
+	while (pf) {
+		std::shared_ptr<Folder> f = pf->folder_parent();
+		if (!f) {
+			break;
+		}
+		pf = f;
+	}
+
+	return pf;
+}
+
 void
 Stripable::set_presentation_order (PresentationInfo::order_t order, bool force)
 {
@@ -207,7 +227,39 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 	}
 
 	if (cmp_a == cmp_b) {
+
+		std::shared_ptr<Folder> af (a->folder_parent());
+		std::shared_ptr<Folder> bf (b->folder_parent());
+
+		if (!af && !bf) {
+			return a->presentation_info().order() < b->presentation_info().order();
+		}
+
+		if (af == bf) {
+			return a->presentation_info().order() < b->presentation_info().order();
+		}
+
+		if (af) {
+			if (bf) {
+				return af->presentation_info().order() < bf->presentation_info().order();
+			} else {
+				/* a in folder, b is not */
+				a->top_folder_parent()->presentation_info().order() < b->presentation_info().order();
+			}
+		} else {
+			if (bf) {
+				/* b in folder, a is not */
+				a->presentation_info().order() < b->top_folder_parent()->presentation_info().order();
+			} else {
+				/* neither in folder, should be handled above */
+				/*NOTREACHED*/
+				abort ();
+			}
+		}
+
+		/* NOTTREACHED */
 		return a->presentation_info().order() < b->presentation_info().order();
 	}
+
 	return cmp_a < cmp_b;
 }
