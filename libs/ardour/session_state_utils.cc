@@ -24,7 +24,6 @@
 
 #include <giomm/file.h>
 
-#include "pbd/basename.h"
 #include "pbd/compose.h"
 #include "pbd/error.h"
 #include "pbd/file_utils.h"

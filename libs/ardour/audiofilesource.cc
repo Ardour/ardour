@@ -33,7 +33,6 @@
 
 #include "pbd/gstdio_compat.h"
 #include "pbd/convert.h"
-#include "pbd/basename.h"
 #include "pbd/file_utils.h"
 #include "pbd/mountpoint.h"
 #include "pbd/stl_delete.h"

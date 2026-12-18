@@ -42,7 +42,6 @@
 #include <sys/utsname.h>
 #endif
 
-#include "pbd/basename.h"
 #include "pbd/error.h"
 #include "pbd/failed_constructor.h"
 #include "pbd/localtime_r.h"

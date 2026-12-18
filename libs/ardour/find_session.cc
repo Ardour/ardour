@@ -28,7 +28,6 @@
 #include <glibmm/miscutils.h>
 #include <glibmm/fileutils.h>
 
-#include "pbd/basename.h"
 #include "pbd/compose.h"
 #include "pbd/file_archive.h"
 #include "pbd/pathexpand.h"

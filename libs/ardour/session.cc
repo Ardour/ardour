@@ -46,7 +46,6 @@
 #include <glibmm/fileutils.h>
 
 #include "pbd/atomic.h"
-#include "pbd/basename.h"
 #include "pbd/convert.h"
 #include "pbd/error.h"
 #include "pbd/file_utils.h"

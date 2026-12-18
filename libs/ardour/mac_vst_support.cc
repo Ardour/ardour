@@ -34,7 +34,6 @@
 #include <glibmm/fileutils.h>
 
 #include "ardour/mac_vst_support.h"
-#include "pbd/basename.h"
 #include "pbd/error.h"
 
 #include "pbd/i18n.h"
