@@ -18,7 +18,6 @@
  */
 
 #include <algorithm>
-#include "pbd/basename.h"
 #include "pbd/compose.h"
 #include "pbd/convert.h"
 #include "pbd/file_utils.h"

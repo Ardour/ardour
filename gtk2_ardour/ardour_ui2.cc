@@ -45,7 +45,6 @@
 #include "canvas/canvas.h"
 
 #include "pbd/error.h"
-#include "pbd/basename.h"
 #include "pbd/fastlog.h"
 
 #include "gtkmm2ext/utils.h"

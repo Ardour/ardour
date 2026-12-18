@@ -21,7 +21,6 @@
 
 #include <ytkmm/stock.h>
 
-#include "pbd/basename.h"
 #include "pbd/file_utils.h"
 #include "pbd/natsort.h"
 #include "pbd/openuri.h"

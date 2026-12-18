@@ -29,7 +29,6 @@
 #include <glibmm/fileutils.h>
 #include <ytkmm/messagedialog.h>
 
-#include "pbd/basename.h"
 #include "pbd/file_utils.h"
 #include "pbd/md5.h"
 
