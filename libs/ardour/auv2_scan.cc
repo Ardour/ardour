@@ -41,7 +41,6 @@
 #include <glibmm/fileutils.h>
 #include <glibmm/miscutils.h>
 
-#include "pbd/basename.h"
 #include "pbd/error.h"
 #include "pbd/failed_constructor.h"
 #include "pbd/whitespace.h"

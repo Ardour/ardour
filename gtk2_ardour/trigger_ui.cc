@@ -27,7 +27,6 @@
 #include "pbd/compose.h"
 #include "pbd/convert.h"
 
-#include "pbd/basename.h"
 #include "pbd/file_utils.h"
 #include "pbd/pathexpand.h"
 #include "pbd/search_path.h"

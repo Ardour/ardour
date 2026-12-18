@@ -36,7 +36,6 @@
 
 #include "pbd/xml++.h"
 #include "pbd/pthread_utils.h"
-#include "pbd/basename.h"
 #include "pbd/timing.h"
 
 #include "evoral/Control.h"
