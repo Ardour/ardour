@@ -1908,6 +1908,9 @@ public:
   ///Overriden to warn that it doesn't make sense to use Gtk::manage() on this class because it has no parent container.
   virtual void set_manage();
 
+  void realize_window();
+  void unrealize_window();
+
 protected:
 
   //See comments in the implementations:

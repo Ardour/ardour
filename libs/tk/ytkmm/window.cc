@@ -84,6 +84,16 @@ void Window::set_manage()
   g_warning("gtkmm: Attempt to call Gtk::manage() on a Gtk::Window, but a Gtk::Window has no parent container to manage its lifetime.\n");
 }
 
+void Window::realize_window()
+{
+  realize();
+}
+
+void Window::unrealize_window()
+{
+  unrealize();
+}
+
 void Window::destroy_()
 {
   //Called from destructors.

@@ -46,6 +46,7 @@ gtkmm2ext_sources = [
         'ui_config.cc',
         'utils.cc',
         'visibility_tracker.cc',
+        'window_geometry_state.cc',
         'window_proxy.cc',
         'window_title.cc'
 ]
