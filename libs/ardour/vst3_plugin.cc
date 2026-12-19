@@ -2783,7 +2783,7 @@ VST3PI::load_state (RAMStream& stream)
 			s.rewind ();
 			tresult re2 = _controller->setComponentState (&s);
 
-			if (re2 == kResultOk) {
+			if (re2 == kResultOk || re2 == kNotImplemented) {
 				synced = true;
 			}
 
