@@ -5232,18 +5232,14 @@ FeatureLineDrag::motion (GdkEvent*, bool)
 void
 FeatureLineDrag::finished (GdkEvent*, bool)
 {
-	editing_context.begin_reversible_command (X_("move transient"));
 	_arv = reinterpret_cast<AudioRegionView*> (_item->get_data ("regionview"));
-	_arv->region()->clear_changes ();
 	_arv->update_transient (_before, _before);
-	editing_context.add_command (new StatefulDiffCommand (_arv->region()));
-	editing_context.commit_reversible_command ();
 }
 
 void
 FeatureLineDrag::aborted (bool)
 {
-	_arv->region_changed (ARDOUR::Properties::valid_transients);
+	//_line->reset ();
 }
 
 RubberbandSelectDrag::RubberbandSelectDrag (EditingContext& ec, ArdourCanvas::Item* i, std::function<bool(GdkEvent*,timepos_t const &)> cf)

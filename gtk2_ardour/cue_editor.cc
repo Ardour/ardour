@@ -317,7 +317,7 @@ CueEditor::reposition_and_zoom (samplepos_t pos, double spp)
 	EC_LOCAL_TEMPO_SCOPE;
 
 	pending_visual_change.add (VisualChange::ZoomLevel);
-	pending_visual_change.samples_per_pixel = std::max (1.0, spp);
+	pending_visual_change.samples_per_pixel = spp;
 
 	pending_visual_change.add (VisualChange::TimeOrigin);
 	pending_visual_change.time_origin = pos;
@@ -1299,7 +1299,7 @@ CueEditor::zoom_to_show (std::pair<Temporal::timepos_t,Temporal::timepos_t> cons
 		return;
 	}
 
-	reposition_and_zoom (z.first.samples(), (samplecnt_t) ceil ((max_extents_scale() * ((z.second.samples() - z.first.samples())) / (double) _track_canvas_width)));
+	reposition_and_zoom (z.first.samples(), (samplecnt_t) floor ((max_extents_scale() * ((z.second.samples() - z.first.samples())) / (double) _track_canvas_width)));
 }
 
 void
