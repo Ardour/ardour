@@ -57,9 +57,7 @@ CairoWidget::CairoWidget ()
 	, _name_proxy (this, X_("name"))
 	, _current_parent (0)
 	, _canvas_widget (false)
-#ifdef __APPLE__
-	, _use_image_surface (false)
-#elif defined USE_CAIRO_IMAGE_SURFACE
+#if defined USE_CAIRO_IMAGE_SURFACE
 	, _use_image_surface (true)
 #else
 	, _use_image_surface (NULL != getenv("ARDOUR_IMAGE_SURFACE"))
