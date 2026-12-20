@@ -36,12 +36,12 @@ using namespace PBD;
 using namespace ArdourSurface::LAUNCHPAD_NAMESPACE;
 
 static ControlProtocol*
-new_lpx (Session* s, CPDeviceIdentifier const & cpdi)
+new_lpx (Session* s, std::string const & config)
 {
 	LaunchPadX * lpx = nullptr;
 
 	try {
-		lpx = new LaunchPadX (*s, cpdi);
+		lpx = new LaunchPadX (*s);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (std::exception & e) {
@@ -73,14 +73,14 @@ probe_lpx_midi_protocol ()
 	return LaunchPadX::probe (i, o);
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_lpx ()
 {
-	return { CPDeviceIdentifier ("Novation Launchpad", "Novation", "Launchpad X") };
+	return {{"Novation", {"Launchpad X"}}};
 }
 
 static ControlProtocolDescriptor lpx_descriptor = {
-	/* name       */ "Novation Launchpad",
+	/* name       */ "Novation Launchpad X",
 	/* id         */ "uri://ardour.org/surfaces/lpx:0",
 	/* module     */ 0,
 	/* available  */ 0,
@@ -89,7 +89,6 @@ static ControlProtocolDescriptor lpx_descriptor = {
 	/* initialize */ new_lpx,
 	/* destroy    */ delete_lpx,
 	/* enumerate  */ enumerate_lpx,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &lpx_descriptor; }

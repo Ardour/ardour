@@ -34,9 +34,9 @@ using namespace PBD;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_contourdesign_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_contourdesign_protocol (Session* s, std::string const & config)
 {
-	ContourDesignControlProtocol* wmcp = new ContourDesignControlProtocol (*s, cpdi);
+	ContourDesignControlProtocol* wmcp = new ContourDesignControlProtocol (*s);
 	wmcp->set_active (true);
 	return wmcp;
 }
@@ -47,14 +47,10 @@ delete_contourdesign_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_contourdesign_protocol ()
 {
-	return {
-		CPDeviceIdentifier ("ContourDesign", "Contour Design", "ShuttlePRO v1"),
-		CPDeviceIdentifier ("ContourDesign", "Contour Design", "ShuttlePRO v2"),
-		CPDeviceIdentifier ("ContourDesign", "Contour Design", "ShuttleXpress")
-	};
+	return {{"Contour Design", {"ShuttlePRO v1", "ShuttlePRO v2", "ShuttleXpress"}}};
 }
 
 static ControlProtocolDescriptor contourdesign_descriptor = {
@@ -67,7 +63,6 @@ static ControlProtocolDescriptor contourdesign_descriptor = {
 	/* initialize */ new_contourdesign_protocol,
 	/* destroy    */ delete_contourdesign_protocol,
 	/* enumerate  */ enumerate_contourdesign_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &contourdesign_descriptor; }

@@ -333,6 +333,19 @@ Session::post_engine_init ()
 
 		Delivery::reset_panners ();
 
+		/* this will cause the CPM to instantiate any protocols that are in use
+		 * (or mandatory), which will pass it this Session, and then call
+		 * set_state() on each instantiated protocol to match stored state.
+		 */
+
+		ControlProtocolManager::instance().set_session (this);
+
+		_butler->delegate (std::bind (&Session::probe_ctrl_surfaces, this));
+
+		/* This must be done after the ControlProtocolManager set_session above,
+		   as it will set states for ports which the ControlProtocolManager creates.
+		*/
+
 		// XXX set state of MIDI::Port's
 		// MidiPortManager::instance()->set_port_states (Config->midi_port_states ());
 
@@ -342,20 +355,11 @@ Session::post_engine_init ()
 
 		hookup_io ();
 
-		/* this will cause the CPM to instantiate any protocols that are in use
-		 * (or mandatory), which will pass it this Session, and then call
-		 *
-		 * Let control protocols know that we are now all connected, so they
+		/* Let control protocols know that we are now all connected, so they
 		 * could start talking to surfaces if they want to.
 		 */
 
-		ControlProtocolManager::instance().establish (*this);
-
-		/* This must be done after the ControlProtocolManager set_session above,
-		   as it will set states for ports which the ControlProtocolManager creates.
-		*/
-
-		_butler->delegate (std::bind (&Session::probe_ctrl_surfaces, this));
+		ControlProtocolManager::instance().midi_connectivity_established (true);
 
 		if (_is_new && !no_auto_connect()) {
 			PBD::Mutex::Lock lm (AudioEngine::instance()->process_lock());
@@ -2746,7 +2750,7 @@ Session::set_state (const XMLNode& node, int version)
 #endif
 
 	if ((child = find_named_node (node, ControlProtocolManager::state_node_name)) != 0) {
-		ControlProtocolManager::instance().set_state (*child, version);
+		ControlProtocolManager::instance().set_state (*child, 1 /* here: session-specific state */);
 	}
 
 	if ((child = find_named_node (node, "Script"))) {

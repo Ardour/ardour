@@ -65,7 +65,7 @@ namespace ArdourSurface {
 
 class FaderPort : public MIDISurface {
   public:
-	FaderPort (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const &);
+	FaderPort (ARDOUR::Session&);
 	virtual ~FaderPort();
 
 	int set_active (bool yn);

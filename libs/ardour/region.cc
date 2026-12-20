@@ -68,6 +68,7 @@ namespace ARDOUR {
 		PBD::PropertyDescriptor<bool> right_of_split;
 		PBD::PropertyDescriptor<bool> hidden;
 		PBD::PropertyDescriptor<bool> position_locked;
+		PBD::PropertyDescriptor<bool> valid_transients;
 		PBD::PropertyDescriptor<timepos_t> start;
 		PBD::PropertyDescriptor<timecnt_t> length;
 		PBD::PropertyDescriptor<double> beat;
@@ -86,11 +87,8 @@ namespace ARDOUR {
 		PBD::PropertyDescriptor<bool> region_tempo;
 		PBD::PropertyDescriptor<bool> region_meter;
 
-		PBD::PropertyDescriptor<std::shared_ptr<AnalysisFeatureList>> user_transients;
-
 /* these properties are used as a convenience for announcing changes to state, but aren't stored as properties */
 		PBD::PropertyDescriptor<Temporal::TimeDomain> time_domain;
-		PBD::PropertyDescriptor<bool> valid_transients;
 
 	}
 }
@@ -202,8 +200,6 @@ Region::make_property_quarks ()
 	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for region_tempo = %1\n", Properties::region_tempo.property_id));
 	Properties::region_meter.property_id = g_quark_from_static_string (X_("region-meter"));
 	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for region_meter = %1\n", Properties::region_meter.property_id));
-	Properties::user_transients.property_id = g_quark_from_static_string (X_("user-transients"));
-	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for user_transients = %1\n", Properties::user_transients.property_id));
 }
 
 void
@@ -224,7 +220,7 @@ Region::register_properties ()
 	add_property (_right_of_split);
 	add_property (_hidden);
 	add_property (_position_locked);
-	add_property (_user_transients);
+	add_property (_valid_transients);
 	add_property (_start);
 	add_property (_length);
 	add_property (_sync_position);
@@ -242,10 +238,10 @@ Region::register_properties ()
 	  _sync_marked (Properties::sync_marked, false) \
 	, _left_of_split (Properties::left_of_split, false) \
 	, _right_of_split (Properties::right_of_split, false) \
+	, _valid_transients (Properties::valid_transients, false) \
 	, _start (Properties::start, (s)) \
 	, _length (Properties::length, (l)) \
 	, _sync_position (Properties::sync_position, (s)) \
-	, _user_transients (Properties::user_transients, std::shared_ptr<AnalysisFeatureList> (new AnalysisFeatureList ())) \
 	, _transient_user_start (0) \
 	, _transient_analysis_start (0) \
 	, _transient_analysis_end (0) \
@@ -273,10 +269,11 @@ Region::register_properties ()
      	  _sync_marked (Properties::sync_marked, other->_sync_marked) \
 	, _left_of_split (Properties::left_of_split, other->_left_of_split) \
 	, _right_of_split (Properties::right_of_split, other->_right_of_split) \
+	, _valid_transients (Properties::valid_transients, other->_valid_transients) \
 	, _start(Properties::start, other->_start) \
 	, _length(Properties::length, other->_length) \
 	, _sync_position(Properties::sync_position, other->_sync_position) \
-	, _user_transients (Properties::user_transients, std::shared_ptr<AnalysisFeatureList> (new AnalysisFeatureList (*other->_user_transients.val()))) \
+	, _user_transients (other->_user_transients) \
 	, _transient_user_start (other->_transient_user_start) \
 	, _transients (other->_transients) \
 	, _transient_analysis_start (other->_transient_analysis_start) \
@@ -1427,7 +1424,6 @@ Region::state () const
 		if (!strcmp(i->second->property_name(), (const char*)"FadeOut")) continue;
 		if (!strcmp(i->second->property_name(), (const char*)"InverseFadeIn")) continue;
 		if (!strcmp(i->second->property_name(), (const char*)"InverseFadeOut")) continue;
-		if (!strcmp(i->second->property_name(), (const char*)"user-transients") && _user_transients->empty ()) continue;
 		i->second->get_value (*node);
 	}
 
@@ -1611,6 +1607,11 @@ Region::_set_state (const XMLNode& node, int version, PropertyChange& what_chang
 		}
 	}
 
+	// saved property is invalid, region-transients are not saved
+	if (_user_transients.size() == 0){
+		_valid_transients = false;
+	}
+
 	{
 		PBD::RWLock::WriterLock lm (_fx_lock);
 		bool changed = !_plugins.empty ();
@@ -1656,7 +1657,7 @@ Region::derive_properties (bool with_times, bool with_envelope) const
 	plist.remove (Properties::automatic);
 	plist.remove (Properties::sync_marked);
 	plist.remove (Properties::left_of_split);
-	plist.remove (Properties::user_transients);
+	plist.remove (Properties::valid_transients);
 	plist.remove (Properties::whole_file);
 	if (!with_envelope) {
 		plist.remove (Properties::envelope);
@@ -2044,7 +2045,7 @@ Region::maybe_invalidate_transients ()
 	bool changed = !_onsets.empty();
 	_onsets.clear ();
 
-	if (changed) {
+	if (_valid_transients || changed) {
 		send_change (PropertyChange (Properties::valid_transients));
 		return;
 	}
@@ -2056,11 +2057,11 @@ Region::transients (AnalysisFeatureList& afl)
 	int cnt = afl.empty() ? 0 : 1;
 
 	Region::merge_features (afl, _onsets, position_sample());
-	Region::merge_features (afl, *_user_transients.val(), position_sample() + _transient_user_start - start_sample());
+	Region::merge_features (afl, _user_transients, position_sample() + _transient_user_start - start_sample());
 	if (!_onsets.empty ()) {
 		++cnt;
 	}
-	if (!_user_transients->empty ()) {
+	if (!_user_transients.empty ()) {
 		++cnt;
 	}
 	if (cnt > 1) {
@@ -2073,7 +2074,8 @@ Region::transients (AnalysisFeatureList& afl)
 bool
 Region::has_transients () const
 {
-	if (!_user_transients->empty ()) {
+	if (!_user_transients.empty ()) {
+		assert (_valid_transients);
 		return true;
 	}
 	if (!_onsets.empty ()) {

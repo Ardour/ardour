@@ -7,10 +7,8 @@
 #include <string>
 
 #ifdef __GNUC__
-#include <cxxabi.h> // includes typeinfo
+#include <cxxabi.h>
 #include <cstdlib>
-#elif defined __cplusplus
-#include <typeinfo>
 #endif
 
 #include "audiographer/visibility.h"

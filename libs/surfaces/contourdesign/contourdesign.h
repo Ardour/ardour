@@ -76,7 +76,7 @@ class ContourDesignControlProtocol
 	, public AbstractUI<ContourDesignControlUIRequest>
 {
 public:
-	ContourDesignControlProtocol (ARDOUR::Session &, ARDOUR::CPDeviceIdentifier const &);
+	ContourDesignControlProtocol (ARDOUR::Session &);
 	virtual ~ContourDesignControlProtocol ();
 
 	enum DeviceType {

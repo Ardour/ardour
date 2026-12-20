@@ -26,9 +26,9 @@ using namespace ARDOUR;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_ardour_websockets_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_ardour_websockets_protocol (Session* s, std::string const & config)
 {
-	ArdourWebsockets* surface = new ArdourWebsockets (*s, cpdi);
+	ArdourWebsockets* surface = new ArdourWebsockets (*s);
 
 	surface->set_active (true);
 
@@ -41,10 +41,10 @@ delete_ardour_websockets_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_ardour_websockets_protocol ()
 {
-	return {CPDeviceIdentifier (surface_name, "Web Sockets", surface_name) };
+	return {{surface_name, {}}};
 }
 
 static ControlProtocolDescriptor ardour_websockets_descriptor = {
@@ -57,7 +57,6 @@ static ControlProtocolDescriptor ardour_websockets_descriptor = {
 	/* initialize */ new_ardour_websockets_protocol,
 	/* destroy    */ delete_ardour_websockets_protocol,
 	/* enumerate  */ enumerate_ardour_websockets_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor*

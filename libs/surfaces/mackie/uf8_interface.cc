@@ -37,14 +37,14 @@ using namespace ArdourSurface;
 using namespace ArdourSurface::MACKIE_NAMESPACE;
 
 static ControlProtocol*
-new_uf8_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_uf8_protocol (Session* s, std::string const & config)
 {
 	MackieControlProtocol* mcp = 0;
 
-	DEBUG_TRACE (DEBUG::MackieControl, cpdi.device_name);
+	DEBUG_TRACE (DEBUG::MackieControl, "making uf8-protocol");
 
 	try {
-		mcp = new MackieControlProtocol (*s, cpdi);
+		mcp = new MackieControlProtocol (*s, config);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (exception & e) {
@@ -69,17 +69,15 @@ delete_uf8_protocol (ControlProtocol* cp)
 	}
 }
 
-static const char * const protocol_name = "SSL 360: UF8 UF1";
-
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_uf8_protocol ()
 {
-	return {CPDeviceIdentifier (protocol_name, "SSL", "UF8/UF1")};
+	return MackieControlProtocol::enumerate();
 }
 
 // Field names commented out by JE - 06-01-2010
 static ControlProtocolDescriptor uf8_descriptor = {
-	/* name       */ protocol_name,
+	/* name       */ "SSL 360: UF8 UF1",
 	/* id         */ "uri://ardour.org/surfaces/ssl_uf8:0",
 	/* module     */ 0,
 	/* available  */ 0,
@@ -88,7 +86,6 @@ static ControlProtocolDescriptor uf8_descriptor = {
 	/* initialize */ new_uf8_protocol,
 	/* destroy    */ delete_uf8_protocol,
 	/* enumerate  */ enumerate_uf8_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &uf8_descriptor; }

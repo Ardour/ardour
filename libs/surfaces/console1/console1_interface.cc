@@ -25,12 +25,12 @@ using namespace ARDOUR;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_console1 (Session* s, CPDeviceIdentifier const & cpdi)
+new_console1 (Session* s, std::string const & config)
 {
 	Console1* console1 = 0;
 
 	try {
-		console1 =  new Console1 (*s, cpdi);
+		console1 =  new Console1 (*s);
 	} catch (failed_constructor& err) {
 		delete console1;
 		console1 = 0;
@@ -46,10 +46,10 @@ delete_console1 (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_console1 ()
 {
-	return {CPDeviceIdentifier ("Softube Console1", "Softube", "Console1")};
+	return {{"Softube", {"Console1"}}};
 }
 
 static ControlProtocolDescriptor console1_descriptor = {
@@ -62,7 +62,6 @@ static ControlProtocolDescriptor console1_descriptor = {
 	/* initialize :        */   new_console1,
 	/* destroy :           */   delete_console1,
 	/* enumerate :         */   enumerate_console1,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &console1_descriptor; }

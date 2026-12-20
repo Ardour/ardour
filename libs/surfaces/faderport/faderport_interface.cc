@@ -26,12 +26,12 @@ using namespace ARDOUR;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_faderport_midi_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_faderport_midi_protocol (Session* s, std::string const & config)
 {
 	FaderPort* fp;
 
 	try {
-		fp =  new FaderPort (*s, cpdi);
+		fp =  new FaderPort (*s);
 	} catch (failed_constructor& err) {
 		return 0;
 	}
@@ -50,10 +50,10 @@ delete_faderport_midi_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_faderport_midi_protocol ()
 {
-	return {CPDeviceIdentifier ("PreSonus FaderPort", "PreSonus", "FaderPort")};
+	return {{"PreSonus", {"FaderPort"}}};
 }
 
 static ControlProtocolDescriptor faderport_midi_descriptor = {
@@ -66,7 +66,6 @@ static ControlProtocolDescriptor faderport_midi_descriptor = {
 	/* initialize */ new_faderport_midi_protocol,
 	/* destroy    */ delete_faderport_midi_protocol,
 	/* enumerate  */ enumerate_faderport_midi_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &faderport_midi_descriptor; }

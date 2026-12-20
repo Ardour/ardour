@@ -58,7 +58,6 @@
 
 #include "pbd/id.h"
 #include "pbd/microseconds.h"
-#include "pbd/serializable_list.h"
 
 #include "ardour/chan_count.h"
 #include "ardour/plugin_types.h"
@@ -695,7 +694,7 @@ enum SrcQuality {
 	SrcFastest
 };
 
-typedef PBD::SerializableList<samplepos_t> AnalysisFeatureList;
+typedef std::list<samplepos_t> AnalysisFeatureList;
 typedef std::vector<samplepos_t> XrunPositions;
 
 typedef std::list<std::shared_ptr<Route> > RouteList;

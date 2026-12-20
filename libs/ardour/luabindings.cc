@@ -289,7 +289,6 @@ CLASSKEYS(ARDOUR::ChanMapping);
 CLASSKEYS(ARDOUR::ControlProtocolInfo);
 CLASSKEYS(ARDOUR::ControlProtocolManager);
 CLASSKEYS(ARDOUR::CoreSelection);
-CLASSKEYS(ARDOUR::CPDeviceIdentifier);
 CLASSKEYS(ARDOUR::DSP::DspShm);
 CLASSKEYS(ARDOUR::DataType);
 CLASSKEYS(ARDOUR::FluidSynth);
@@ -338,7 +337,6 @@ CLASSKEYS(Evoral::ControlEvent);
 CLASSKEYS(std::list<Evoral::ControlEvent*>);
 CLASSKEYS(std::list<ARDOUR::TimelineRange>);
 CLASSKEYS(std::list<ARDOUR::ControlProtocolInfo>);
-CLASSKEYS(std::list<ARDOUR::CPDeviceIdentifier>);
 
 CLASSKEYS(std::vector<Evoral::Parameter>);
 CLASSKEYS(std::vector<ARDOUR::Plugin::PresetRecord>);
@@ -1183,9 +1181,6 @@ LuaBindings::common (lua_State* L)
 		.addData ("progress", const_cast<float InterThreadInfo::*>(&InterThreadInfo::progress))
 		.endClass ()
 
-		.deriveClass <AnalysisFeatureList, std::list<samplepos_t>> ("AnalysisFeatureList")
-		.endClass ()
-
 		.beginClass <TimelineRange> ("TimelineRange")
 		.addConstructor <void (*) (Temporal::timepos_t, Temporal::timepos_t, uint32_t)> ()
 		.addFunction ("length", &TimelineRange::length)
@@ -1698,7 +1693,6 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("muted", &Region::muted)
 		.addFunction ("opaque", &Region::opaque)
 		.addFunction ("locked", &Region::locked)
-		.addFunction ("time_domain", &Region::time_domain)
 		.addFunction ("position_locked", &Region::position_locked)
 		.addFunction ("video_locked", &Region::video_locked)
 		.addFunction ("automatic", &Region::automatic)
@@ -1730,7 +1724,6 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("set_length", &Region::set_length)
 		.addFunction ("set_start", &Region::set_start)
 		.addFunction ("set_position", &Region::set_position)
-		.addFunction ("set_position_time_domain", &Region::set_position_time_domain)
 		.addFunction ("set_initial_position", &Region::set_initial_position)
 		.addFunction ("nudge_position", &Region::nudge_position)
 		.addFunction ("move_to_natural_position", &Region::move_to_natural_position)
@@ -2320,12 +2313,6 @@ LuaBindings::common (lua_State* L)
 
 		// RouteList == std::list<std::shared_ptr<Route> >
 		.beginConstStdList <std::shared_ptr<Route> > ("RouteList")
-		.endClass ()
-
-		.beginStdList <ControlProtocolInfo*> ("CPIList")
-		.endClass ()
-
-		.beginStdList <CPDeviceIdentifier> ("CPDList")
 		.endClass ()
 
 		// StripableList == std::list<std::shared_ptr<Stripable> >
@@ -3144,16 +3131,11 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("n_vcas", &VCAManager::n_vcas)
 		.endClass()
 
-		.beginClass <CPDeviceIdentifier> ("CPDeviceIdentifier")
-		.addData ("protocol_name", &CPDeviceIdentifier::protocol_name)
-		.addData ("manufacturer", &CPDeviceIdentifier::manufacturer)
-		.addData ("device_name", &CPDeviceIdentifier::device_name)
-		.endClass()
 
 		.beginClass <ControlProtocolInfo> ("ControlProtocolInfo")
 		.addData ("name", &ControlProtocolInfo::name)
 		.addFunction ("active", &ControlProtocolInfo::active)
-		.addFunction ("is_active", &ControlProtocolInfo::is_active)
+		.addFunction ("enumerate_device_models", &ControlProtocolInfo::enumerate_device_models)
 		.endClass()
 
 		.beginConstStdList <ControlProtocolInfo*> ("ControlProtocolInfoList")
@@ -3161,13 +3143,9 @@ LuaBindings::common (lua_State* L)
 
 		.beginClass <ControlProtocolManager> ("ControlProtocolManager")
 		.addStaticFunction ("manager", &ControlProtocolManager::instance)
-		.addFunction ("devices", &ControlProtocolManager::devices)
 		.addFunction ("control_protocol_infos", &ControlProtocolManager::control_protocol_infos)
-		.addFunction ("cpi_by_name", &ControlProtocolManager::cpi_by_name)
-		.addFunction ("activate", &ControlProtocolManager::user_activate)
-		.addFunction ("deactivate", &ControlProtocolManager::user_deactivate)
-		.addFunction ("auto_activate", &ControlProtocolManager::auto_activate)
-		.addFunction ("auto_deactivate", &ControlProtocolManager::auto_deactivate)
+		.addFunction ("activate", &ControlProtocolManager::activate)
+		.addFunction ("deactivate", &ControlProtocolManager::deactivate)
 		.endClass()
 
 

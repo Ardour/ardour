@@ -121,7 +121,7 @@ class LaunchPadPro : public MIDISurface
 
 	static const PadID all_pad_ids[];
 
-	LaunchPadPro (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const &);
+	LaunchPadPro (ARDOUR::Session&);
 	~LaunchPadPro ();
 
 	static bool available ();

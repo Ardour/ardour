@@ -25,9 +25,9 @@ using namespace ARDOUR;
 using namespace ArdourSurface;
 
 static ControlProtocol*
-new_osc_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_osc_protocol (Session* s, std::string const & config)
 {
-	OSC* osc = new OSC (*s, cpdi, Config->get_osc_port());
+	OSC* osc = new OSC (*s, Config->get_osc_port());
 
 	osc->set_active (true);
 
@@ -40,10 +40,10 @@ delete_osc_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_osc_protocol ()
 {
-	return {CPDeviceIdentifier ("Open Sound Control (OSC)", "OSC", "OSC")};
+	return {{"Open Sound Control (OSC)", {}}};
 }
 
 static ControlProtocolDescriptor osc_descriptor = {
@@ -56,7 +56,6 @@ static ControlProtocolDescriptor osc_descriptor = {
 	/* initialize */ new_osc_protocol,
 	/* destroy    */ delete_osc_protocol,
 	/* enumerate  */ enumerate_osc_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &osc_descriptor; }

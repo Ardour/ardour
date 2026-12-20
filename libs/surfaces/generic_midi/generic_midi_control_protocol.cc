@@ -78,29 +78,20 @@ using namespace PBD;
 using namespace Glib;
 using namespace std;
 
-std::list<GenericMidiControlProtocol::MapInfo> GenericMidiControlProtocol::map_info;
-
-void
-GenericMidiControlProtocol::init ()
-{
-	reload_maps ();
-}
-
-GenericMidiControlProtocol::GenericMidiControlProtocol (Session& s, CPDeviceIdentifier const & cpdi)
-	: ControlProtocol (s, cpdi)
-	, AbstractUI<GenericMIDIRequest> (cpdi.manufacturer + '/' + cpdi.device_name)
+GenericMidiControlProtocol::GenericMidiControlProtocol (Session& s, std::string const & config)
+	: ControlProtocol (s, _("Generic MIDI"))
+	, AbstractUI<GenericMIDIRequest> (name())
 	, connection_state (ConnectionState (0))
+	, _config (config)
 	, _motorised (false)
 	, _threshold (10)
 	, gui (0)
 {
 	std::shared_ptr<ARDOUR::Port> inp;
 	std::shared_ptr<ARDOUR::Port> outp;
-	std::string input_port_name (string_compose (_("%1 Control In"), cpdi.device_name));
-	std::string output_port_name (string_compose (_("%1 Control Out"), cpdi.device_name));
 
-	inp  = AudioEngine::instance()->register_input_port (DataType::MIDI, input_port_name, true);
-	outp = AudioEngine::instance()->register_output_port (DataType::MIDI, output_port_name, true);
+	inp  = AudioEngine::instance()->register_input_port (DataType::MIDI, _("MIDI Control In"), true);
+	outp = AudioEngine::instance()->register_output_port (DataType::MIDI, _("MIDI Control Out"), true);
 
 	if (inp == 0 || outp == 0) {
 		throw failed_constructor();
@@ -109,8 +100,8 @@ GenericMidiControlProtocol::GenericMidiControlProtocol (Session& s, CPDeviceIden
 	_input_port = std::dynamic_pointer_cast<AsyncMIDIPort>(inp);
 	_output_port = std::dynamic_pointer_cast<AsyncMIDIPort>(outp);
 
-	_input_bundle.reset (new ARDOUR::Bundle (input_port_name, true));
-	_output_bundle.reset (new ARDOUR::Bundle (output_port_name, false));
+	_input_bundle.reset (new ARDOUR::Bundle (_("Generic MIDI Control In"), true));
+	_output_bundle.reset (new ARDOUR::Bundle (_("Generic MIDI Control Out"), false));
 
 	_input_bundle->add_channel (
 		"",
@@ -156,6 +147,8 @@ GenericMidiControlProtocol::GenericMidiControlProtocol (Session& s, CPDeviceIden
 	ARDOUR::AudioEngine::instance()->PortConnectedOrDisconnected.connect (_port_connection, MISSING_INVALIDATOR,
 	                                                                      std::bind (&GenericMidiControlProtocol::connection_handler, this, _1, _2, _3, _4, _5),
 	                                                                      this);
+
+	reload_maps ();
 }
 
 GenericMidiControlProtocol::~GenericMidiControlProtocol ()
@@ -224,29 +217,15 @@ GenericMidiControlProtocol::reload_maps ()
 		}
 
 		MapInfo mi;
-		XMLNode* root = tree.root ();
 
-		if (!root->get_property ("manufacturer", mi.manufacturer)) {
-			error << string_compose ("MIDI binding map at %1 does not contain manufacturer name", fullpath) << endmsg;
-			continue;
-		}
-		if (!root->get_property ("name", mi.name)) {
-			error << string_compose ("MIDI binding map at %1 does not contain device name", fullpath) << endmsg;
+		std::string str;
+		if (!tree.root()->get_property ("name", str)) {
 			continue;
 		}
 
-		const XMLNodeList& children (root->children());
-
-		for (auto const & child : children) {
-
-			if (child->name() == "DeviceInfo") {
-				child->get_property ("DeviceReceivingPortRegex", mi.receiving_port_regex);
-				child->get_property ("DeviceSendingPortRegex", mi.sending_port_regex);
-				break;
-			}
-		}
-
+		mi.name = str;
 		mi.path = fullpath;
+
 		map_info.push_back (mi);
 	}
 }
@@ -339,43 +318,6 @@ GenericMidiControlProtocol::thread_init ()
 	set_thread_priority ();
 }
 
-void
-GenericMidiControlProtocol::maybe_auto_connect ()
-{
-	std::vector<std::string> midi_inputs;
-	std::vector<std::string> midi_outputs;
-
-	AudioEngine::instance()->get_ports ("", DataType::MIDI, PortFlags (IsPhysical|IsOutput), midi_inputs);
-	AudioEngine::instance()->get_ports ("", DataType::MIDI, PortFlags (IsPhysical|IsInput), midi_outputs);
-
-	if (midi_inputs.empty() || midi_outputs.empty()) {
-		return;
-	}
-
-	if (_device_receiving_port_regex.empty() && _device_sending_port_regex.empty()) {
-		return;
-	}
-
-	if (!_device_sending_port_regex.empty()) {
-		std::regex srx (_device_sending_port_regex);
-		for (auto const & input : midi_inputs) {
-			if (std::regex_search (input, srx)) {
-				_input_port->connect (input);
-				break;
-			}
-		}
-	}
-	if (!_device_receiving_port_regex.empty()) {
-		std::regex rrx (_device_receiving_port_regex);
-		for (auto const & output : midi_outputs) {
-			if (std::regex_search (output, rrx)) {
-				_output_port->connect (output);
-				break;
-			}
-		}
-	}
-}
-
 int
 GenericMidiControlProtocol::set_active (bool yn)
 {
@@ -389,9 +331,8 @@ GenericMidiControlProtocol::set_active (bool yn)
 		BaseUI::run ();
 
 		for (list<GenericMidiControlProtocol::MapInfo>::iterator x = map_info.begin(); x != map_info.end(); ++x) {
-			if (cpdi.device_name == x->name) {
+			if (_config == x->name) {
 				load_bindings (x->path);
-				maybe_auto_connect ();
 				break;
 			}
 		}
@@ -745,7 +686,7 @@ GenericMidiControlProtocol::set_state (const XMLNode& node, int version)
 
 	std::string str;
 	// midi map has to be loaded first so learned binding can go on top
-	if (cpdi.device_name.empty() && node.get_property ("binding", str)) {
+	if (_config.empty() && node.get_property ("binding", str)) {
 		for (list<MapInfo>::iterator x = map_info.begin(); x != map_info.end(); ++x) {
 			if (str == (*x).name) {
 				load_bindings ((*x).path);
@@ -827,68 +768,83 @@ GenericMidiControlProtocol::get_feedback () const
 	return do_feedback;
 }
 
-std::vector<CPDeviceIdentifier>
+std::map<std::string, std::vector<std::string>>
 GenericMidiControlProtocol::enumerate ()
 {
-	std::vector<CPDeviceIdentifier>devices;
+	vector<string> midi_maps;
+	Searchpath spath (system_midi_map_search_path());
+	spath += user_midi_map_directory ();
+	std::list<MapInfo> map_inf;
+	std::map<std::string, std::vector<std::string>> devices;
 
-	for (auto const& info : map_info) {
-		devices.push_back (CPDeviceIdentifier ("Generic MIDI", info.manufacturer, info.name));
-	}
+	find_files_matching_filter (midi_maps, spath, midi_map_filter, 0, false, true);
 
-	return devices;
-}
-
-std::vector<CPDeviceIdentifier>
-GenericMidiControlProtocol::detected ()
-{
-	std::vector<CPDeviceIdentifier> devices;;
-	std::vector<std::string> midi_inputs;
-	std::vector<std::string> midi_outputs;
-
-	AudioEngine::instance()->get_ports ("", DataType::MIDI, PortFlags (IsPhysical|IsOutput), midi_inputs);
-	AudioEngine::instance()->get_ports ("", DataType::MIDI, PortFlags (IsPhysical|IsInput), midi_outputs);
-
-	if (midi_inputs.empty() || midi_outputs.empty()) {
+	if (midi_maps.empty()) {
+		cerr << "No MIDI maps found using " << spath.to_string() << endl;
 		return devices;
 	}
 
-	for (auto const & mi : map_info)  {
+	for (vector<string>::iterator i = midi_maps.begin(); i != midi_maps.end(); ++i) {
+		string fullpath = *i;
 
-		bool have_sending = false;
-		bool have_receiving = false;
+		XMLTree tree;
 
-		std::string receiving_port (mi.receiving_port_regex);
-		std::string sending_port (mi.sending_port_regex);
-
-		if (!sending_port.empty()) {
-			std::regex rx (sending_port);
-			for (auto const & input : midi_inputs) {
-				if (std::regex_search (input, rx)) {
-					have_sending = true;
-					break;
-				}
-			}
+		if (!tree.read (fullpath.c_str())) {
+			continue;
 		}
 
-		if (!receiving_port.empty()) {
-			std::regex rx (receiving_port);
-			for (auto const & output : midi_outputs) {
-				if (std::regex_search (output, rx)) {
-					have_receiving = true;
-					break;
-				}
-			}
+		MapInfo mi;
+
+		std::string str;
+		if (!tree.root()->get_property ("name", str)) {
+			continue;
 		}
 
-		if (have_receiving || have_sending) {
-			devices.push_back ({"Generic MIDI", mi.manufacturer, mi.name});
+		mi.name = str;
+		mi.path = fullpath;
+
+		map_inf.push_back (mi);
+	}
+
+	for (const auto& info : map_inf) {
+		string xmlpath = info.path;
+		DEBUG_TRACE (DEBUG::GenericMidi, "Get manufacturers: Reading midi map\n");
+		XMLTree state_tree;
+
+		if (!state_tree.read (info.path.c_str())) {
+			error << string_compose(_("Could not understand MIDI bindings file %1"), xmlpath) << endmsg;
+			return devices;
+		}
+
+		XMLNode* root = state_tree.root();
+
+		if (root->name() != X_("ArdourMIDIBindings")) {
+			error << string_compose (_("MIDI Bindings file %1 is not really a MIDI bindings file"), xmlpath) << endmsg;
+			return devices;
+		}
+
+		const XMLProperty* prop;
+
+		if ((prop = root->property ("version")) == 0) {
+			return devices;
+		}
+
+		DEBUG_TRACE (DEBUG::GenericMidi, "Getting manufacturers\n");
+		string manufacturer;
+		string name;
+		if (root->get_property ("manufacturer", manufacturer)) {
+			if ((root->get_property ("name", name))) {
+				if (devices.find(manufacturer) != devices.end()) {
+					devices[manufacturer].push_back(name);
+				} else {
+					devices.insert({manufacturer, {name}});
+				}
+			}
 		}
 	}
 
 	return devices;
 }
-
 
 int
 GenericMidiControlProtocol::load_bindings (const string& xmlpath)
@@ -915,38 +871,32 @@ GenericMidiControlProtocol::load_bindings (const string& xmlpath)
 	}
 
 	const XMLNodeList& children (root->children());
+	XMLNodeConstIterator citer;
 
 	MIDIControllable* mc;
 
 	drop_all ();
 
 	DEBUG_TRACE (DEBUG::GenericMidi, "Loading bindings\n");
-	for (auto const & child : children) {
+	for (citer = children.begin(); citer != children.end(); ++citer) {
 
-		if (child->name() == "DeviceInfo") {
+		if ((*citer)->name() == "DeviceInfo") {
 
-			if (child->get_property ("bank-size", _bank_size)) {
+			if ((*citer)->get_property ("bank-size", _bank_size)) {
 				_current_bank = 0;
 			}
 
-			if (!child->get_property ("motorized", _motorised)) {
+			if (!(*citer)->get_property ("motorized", _motorised)) {
 				_motorised = false;
 			}
 
-			if (!child->get_property ("threshold", _threshold)) {
+			if (!(*citer)->get_property ("threshold", _threshold)) {
 				_threshold = 10;
 			}
-
-			if (!child->get_property ("DeviceReceivingPortRegex", _device_receiving_port_regex)) {
-				_device_receiving_port_regex = std::string();
-			}
-			if (!child->get_property ("DeviceSendingPortRegex", _device_sending_port_regex)) {
-				_device_sending_port_regex = std::string ();
-			}
-
 		}
 
-		if (child->name() == "Binding") {
+		if ((*citer)->name() == "Binding") {
+			const XMLNode* child = *citer;
 
 			if (child->property ("uri")) {
 				/* controllable */
@@ -1954,3 +1904,4 @@ GenericMidiControlProtocol::remove_rid_from_selection (int rid)
 	int id = rid + (_current_bank * _bank_size);
 	ControlProtocol::remove_rid_from_selection (id);
 }
+

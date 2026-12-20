@@ -2121,11 +2121,9 @@ AudioRegion::audio_source (uint32_t n) const
 void
 AudioRegion::clear_transients () // yet unused
 {
-	_user_transients->clear ();
-
-	PropertyChange pc (Properties::valid_transients);
-	pc.add (Properties::user_transients);
-	send_change (pc);
+	_user_transients.clear ();
+	_valid_transients = false;
+	send_change (PropertyChange (Properties::valid_transients));
 }
 
 void
@@ -2136,8 +2134,9 @@ AudioRegion::add_transient (samplepos_t where)
 	}
 	where -= position_sample();
 
-	if (_user_transients->empty ()) {
+	if (!_valid_transients) {
 		_transient_user_start = start_sample();
+		_valid_transients = true;
 	}
 	sampleoffset_t offset = _transient_user_start - start_sample();;
 
@@ -2154,41 +2153,35 @@ AudioRegion::add_transient (samplepos_t where)
 	}
 
 	const samplepos_t p = where - offset;
-	_user_transients->push_back(p);
-
-	PropertyChange pc (Properties::valid_transients);
-	pc.add (Properties::user_transients);
-	send_change (pc);
+	_user_transients.push_back(p);
+	send_change (PropertyChange (Properties::valid_transients));
 }
 
 void
 AudioRegion::update_transient (samplepos_t old_position, samplepos_t new_position)
 {
 	bool changed = false;
-	PropertyChange pc;
 	if (!_onsets.empty ()) {
 		const samplepos_t p = old_position - position_sample();
 		AnalysisFeatureList::iterator x = std::find (_onsets.begin (), _onsets.end (), p);
 		if (x != _transients.end ()) {
 			(*x) = new_position - position_sample();
-			pc.add (Properties::valid_transients);
 			changed = true;
 		}
 	}
 
-	if (!_user_transients->empty()) {
+	if (_valid_transients) {
 		const sampleoffset_t offset = position_sample() + _transient_user_start - start_sample();
 		const samplepos_t p = old_position - offset;
-		AnalysisFeatureList::iterator x = std::find (_user_transients->begin (), _user_transients->end (), p);
+		AnalysisFeatureList::iterator x = std::find (_user_transients.begin (), _user_transients.end (), p);
 		if (x != _transients.end ()) {
 			(*x) = new_position - offset;
-			pc.add (Properties::user_transients);
 			changed = true;
 		}
 	}
 
 	if (changed) {
-		send_change (pc);
+		send_change (PropertyChange (Properties::valid_transients));
 	}
 }
 
@@ -2196,29 +2189,26 @@ void
 AudioRegion::remove_transient (samplepos_t where)
 {
 	bool changed = false;
-	PropertyChange pc;
 	if (!_onsets.empty ()) {
 		const samplepos_t p = where - position_sample();
 		AnalysisFeatureList::iterator i = std::find (_onsets.begin (), _onsets.end (), p);
 		if (i != _onsets.end ()) {
 			_onsets.erase (i);
-			pc.add (Properties::valid_transients);
 			changed = true;
 		}
 	}
 
-	if (!_user_transients->empty ()) {
+	if (_valid_transients) {
 		const samplepos_t p = where - (position_sample() + _transient_user_start - start_sample());
-		AnalysisFeatureList::iterator i = std::find (_user_transients->begin (), _user_transients->end (), p);
-		if (i != _user_transients->end ()) {
-			_user_transients->erase (i);
-			pc.add (Properties::user_transients);
+		AnalysisFeatureList::iterator i = std::find (_user_transients.begin (), _user_transients.end (), p);
+		if (i != _user_transients.end ()) {
+			_user_transients.erase (i);
 			changed = true;
 		}
 	}
 
 	if (changed) {
-		send_change (pc);
+		send_change (PropertyChange (Properties::valid_transients));
 	}
 }
 
@@ -2355,7 +2345,7 @@ AudioRegion::get_transients (AnalysisFeatureList& results)
 		return;
 	}
 
-	Region::merge_features (results, *_user_transients.val(), position_sample() + _transient_user_start - start_sample());
+	Region::merge_features (results, _user_transients, position_sample() + _transient_user_start - start_sample());
 
 	if (!_onsets.empty ()) {
 		// onsets are invalidated when start or length changes

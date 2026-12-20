@@ -28,9 +28,9 @@ using namespace ARDOUR;
 using namespace PBD;
 
 static ControlProtocol*
-new_wiimote_protocol (Session* s, CPDeviceIdentifier const & cpdi)
+new_wiimote_protocol (Session* s, std::string const & config)
 {
-	WiimoteControlProtocol* wmcp = new WiimoteControlProtocol (*s, cpdi);
+	WiimoteControlProtocol* wmcp = new WiimoteControlProtocol (*s);
 	wmcp->set_active (true);
 	return wmcp;
 }
@@ -41,10 +41,10 @@ delete_wiimote_protocol (ControlProtocol* cp)
 	delete cp;
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_wiimote_protocol ()
 {
-	return {CPDeviceIdentifier ("Wiimote", "Nintendo", "Wiimote")};
+	return {{"Nintendo", {"Wiimote"}}};
 }
 
 static ControlProtocolDescriptor wiimote_descriptor = {
@@ -57,7 +57,6 @@ static ControlProtocolDescriptor wiimote_descriptor = {
 	/* initialize */ new_wiimote_protocol,
 	/* destroy    */ delete_wiimote_protocol,
 	/* enumerate  */ enumerate_wiimote_protocol,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &wiimote_descriptor; }

@@ -23,7 +23,6 @@
 #pragma once
 
 #include <list>
-#include <map>
 #include <string>
 
 #include "pbd/rwlock.h"
@@ -39,95 +38,64 @@ namespace ARDOUR
 
 class ControlProtocol;
 class ControlProtocolDescriptor;
-class ControlProtocolManager;
 class Session;
 
 class LIBARDOUR_API ControlProtocolInfo
 {
-  public:
-	std::string                   name;
-	ControlProtocolDescriptor*    descriptor;
-	mutable PBD::RWLock           instance_lock;
-	std::vector<ControlProtocol*> instances;
+public:
+	ControlProtocolDescriptor* descriptor;
+	ControlProtocol*           protocol;
+	std::string                name;
+	std::string                path;
+	bool                       requested;
+	bool                       automatic;
+	XMLNode*                   state;
+	std::string                config;
 
-	ControlProtocolInfo (std::string const & path);
+	ControlProtocolInfo ()
+		: descriptor (0)
+		, protocol (0)
+		, requested (false)
+		, automatic (false)
+		, state (0)
+	{
+	}
 	~ControlProtocolInfo ();
 
-	bool is_active (CPDeviceIdentifier const &);
-
 	bool active () const;
-	std::vector<CPDeviceIdentifier> active_devices () const;
 
-	std::vector<CPDeviceIdentifier> enumerate_device_models () const;
-
-	ControlProtocolDescriptor*    get_descriptor();
-
-	ControlProtocol* get_instance (CPDeviceIdentifier const &);
-	ControlProtocol* add_instance (Session&, CPDeviceIdentifier const &);
-
-	bool remove_instance (CPDeviceIdentifier const &, std::vector<uint32_t>&, bool&);
-	std::vector<CPDeviceIdentifier> remove_all_instances (std::vector<uint32_t>&, bool&);
-
-	void set_session (Session&);
-
-	void midi_connectivity_established (bool);
-	void stripable_selection_changed (ARDOUR::StripableNotificationListPtr);
-
-  private:
-	friend class ControlProtocolManager;
-
-	Session*                      session;
-	std::string                   path;
-
-	std::vector<std::string>      requests;
-
-	static ControlProtocolDescriptor* get_descriptor (std::string path);
+	std::map<std::string, std::vector<std::string>> enumerate_device_models () const;
 };
 
 class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR::SessionHandlePtr
 {
-  public:
+public:
 	~ControlProtocolManager ();
 
 	static ControlProtocolManager& instance ();
 
-	void establish (Session&);
-	void disestablish ();
-
 	void set_session (Session*);
 	void discover_control_protocols ();
+	void foreach_known_protocol (std::function<void (const ControlProtocolInfo*)>);
 	void midi_connectivity_established (bool);
 	void drop_protocols ();
 	void probe_midi_control_protocols ();
 	void probe_usb_control_protocols (bool, uint16_t, uint16_t);
 
-	std::list<ControlProtocolInfo*> control_protocol_infos () const {
-		PBD::RWLock::ReaderLock lm (_protocols_lock);
-		/* return a (shallow) copy */
+	const std::list<ControlProtocolInfo*>& control_protocol_infos () const
+	{
 		return _control_protocol_info;
 	}
 
-	int user_activate (CPDeviceIdentifier const & cpdi) {
-		return activate (false, cpdi);
-	}
-	int user_deactivate (CPDeviceIdentifier const & cpdi) {
-		return deactivate (false, cpdi);
-	}
-
-	int auto_activate (CPDeviceIdentifier const & cpdi) {
-		return activate (true, cpdi);
-	}
-	int auto_deactivate (CPDeviceIdentifier const & cpdi) {
-		return deactivate (true, cpdi);
-	}
+	int activate (ControlProtocolInfo&, std::string const & config);
+	int deactivate (ControlProtocolInfo&);
 
 	static const std::string state_node_name;
 
 	int      set_state (const XMLNode&, int version);
 	XMLNode& get_state () const;
-	int      use_state ();
 
-	PBD::Signal<void (CPDeviceIdentifier,bool)> ProtocolStatusChange;
+	PBD::Signal<void (ControlProtocolInfo*)> ProtocolStatusChange;
 
 	void                                                            stripable_selection_changed (ARDOUR::StripableNotificationListPtr);
 	static PBD::Signal<void (ARDOUR::StripableNotificationListPtr)> StripableSelectionChanged;
@@ -136,38 +104,22 @@ class LIBARDOUR_API ControlProtocolManager : public PBD::Stateful, public ARDOUR
 	PBD::Signal<void()> SupportedSurfaceCallbackChange;
 	std::vector<ARDOUR::SurfaceCallbackType> supported_surface_callbacks () const;
 
-	typedef std::list<CPDeviceIdentifier> SupportedDevices;
-	std::list<CPDeviceIdentifier> devices() const;
-
-	ControlProtocolInfo* cpi_by_name (std::string) const;
-
 private:
 	ControlProtocolManager ();
 	static ControlProtocolManager* _instance;
 
 	mutable PBD::RWLock             _protocols_lock;
+	std::list<ControlProtocol*>     _control_protocols;
 	std::list<ControlProtocolInfo*> _control_protocol_info;
 	std::vector<uint32_t>           _supported_surface_callbacks;
-	XMLNode*                        pending_state;
-
-	struct CPDeviceStatus {
-		CPRequestedStatus requested_status;
-
-		CPDeviceStatus() : requested_status (Unrequested) {}
-	};
-
-	std::map<CPDeviceIdentifier,CPDeviceStatus>  _devices;
-
-	void set_requested_status (CPDeviceIdentifier const &, CPRequestedStatus);
-	CPRequestedStatus requested_status (CPDeviceIdentifier const &) const;
 
 	void session_going_away ();
 
 	int                        control_protocol_discover (std::string path);
-	void                       remove_all_instances (ControlProtocolInfo&);
-
-	int activate (bool detected, CPDeviceIdentifier const &);
-	int deactivate (bool detected, CPDeviceIdentifier const&);
+	ControlProtocolDescriptor* get_descriptor (std::string path);
+	ControlProtocolInfo*       cpi_by_name (std::string);
+	ControlProtocol*           instantiate (ControlProtocolInfo&, std::string const & config);
+	int                        teardown (ControlProtocolInfo&, bool lock_required);
 };
 
 } // namespace ARDOUR

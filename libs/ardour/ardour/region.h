@@ -84,8 +84,6 @@ namespace Properties {
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_fx_changed; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_tempo; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_meter; // type doesn't matter here, used for signal only
-
-	LIBARDOUR_API extern PBD::PropertyDescriptor<std::shared_ptr<AnalysisFeatureList> > user_transients;
 };
 
 class Playlist;
@@ -583,30 +581,6 @@ protected:
 	}
 
 protected:
-	class UserTransientsProperty : public PBD::SharedStatefulProperty<AnalysisFeatureList> {
-	public:
-		UserTransientsProperty (PBD::PropertyDescriptor<std::shared_ptr<AnalysisFeatureList> > d, Ptr p)
-			: PBD::SharedStatefulProperty<AnalysisFeatureList> (d.property_id, p)
-		{}
-
-		UserTransientsProperty (PBD::PropertyDescriptor<std::shared_ptr<AnalysisFeatureList> > d, Ptr o, Ptr c)
-			: PBD::SharedStatefulProperty<AnalysisFeatureList> (d.property_id, o, c)
-		{}
-
-		PBD::PropertyBase* clone () const
-		{
-			return new UserTransientsProperty (
-					this->property_id(),
-					std::shared_ptr<AnalysisFeatureList> (new AnalysisFeatureList (*this->_old.get())),
-					std::shared_ptr<AnalysisFeatureList> (new AnalysisFeatureList (*this->_current.get()))
-    );
-		}
-
-	private:
-		UserTransientsProperty (UserTransientsProperty const &);
-		UserTransientsProperty& operator= (UserTransientsProperty const &);
-	};
-
 	virtual bool _add_plugin (std::shared_ptr<RegionFxPlugin>, std::shared_ptr<RegionFxPlugin>, bool) { return false; }
 	virtual void fx_latency_changed (bool no_emit);
 	virtual void fx_tail_changed (bool no_emit);
@@ -637,6 +611,7 @@ protected:
 	PBD::Property<bool>      _sync_marked;
 	PBD::Property<bool>      _left_of_split;
 	PBD::Property<bool>      _right_of_split;
+	PBD::Property<bool>      _valid_transients;
 	PBD::Property<timepos_t> _start;
 	PBD::Property<timecnt_t> _length;
 	/** Sync position relative to the start of our file */
@@ -651,7 +626,9 @@ protected:
 	void merge_features (AnalysisFeatureList&, const AnalysisFeatureList&, const sampleoffset_t) const;
 
 	AnalysisFeatureList     _onsets; // used by the Ferret (Aubio OnsetDetector)
-	UserTransientsProperty  _user_transients;
+
+	// _transient_user_start is covered by  _valid_transients
+	AnalysisFeatureList     _user_transients; // user added
 	samplepos_t             _transient_user_start; // region's _start relative to user_transients
 
 	// these are used by Playlist::find_next_transient() in absence of onsets

@@ -104,20 +104,14 @@ class MackieControlProtocol
 		Zero,   /* fader controls primary, but doesn't move, vpot controls secondary */
 	};
 
-	/* Loads device info and profiles once per module lifetime, called when
-	   we retrieve the descriptor.
-	*/
-	static void init ();
-
-	MackieControlProtocol(ARDOUR::Session &, ARDOUR::CPDeviceIdentifier const & device);
+	MackieControlProtocol(ARDOUR::Session &, std::string const & config);
 	virtual ~MackieControlProtocol();
 
-	void maybe_auto_connect ();
+	static MackieControlProtocol* instance() { return _instance; }
 
 	MACKIE_NAMESPACE::DeviceInfo& device_info() { return _device_info; }
 	MACKIE_NAMESPACE::DeviceProfile& device_profile() { return _device_profile; }
-	static std::vector<ARDOUR::CPDeviceIdentifier> enumerate();
-	static std::vector<ARDOUR::CPDeviceIdentifier> detected();
+	static std::map<std::string, std::vector<std::string>> enumerate();
 
 	PBD::Signal<void()> DeviceChanged;
 	PBD::Signal<void(std::shared_ptr<MACKIE_NAMESPACE::Surface> )> ConnectionChange;
@@ -295,10 +289,12 @@ class MackieControlProtocol
 
 	typedef std::map<MACKIE_NAMESPACE::Button::ID,ButtonHandlers> ButtonMap;
 
+	static MackieControlProtocol* _instance;
+
 	bool profile_exists (std::string const&) const;
 
-	static MACKIE_NAMESPACE::DeviceInfo       _device_info;
-	static MACKIE_NAMESPACE::DeviceProfile    _device_profile;
+	MACKIE_NAMESPACE::DeviceInfo       _device_info;
+	MACKIE_NAMESPACE::DeviceProfile    _device_profile;
 	sigc::connection          periodic_connection;
 	sigc::connection          redisplay_connection;
 	sigc::connection          hui_connection;

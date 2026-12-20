@@ -37,12 +37,12 @@ using namespace ArdourSurface;
 using namespace ArdourSurface::LAUNCHPAD_NAMESPACE;
 
 static ControlProtocol*
-new_lpmini (Session* s, CPDeviceIdentifier const & cpdi)
+new_lpmini (Session* s, std::string const & config)
 {
 	LaunchPadX * lpm = nullptr;
 
 	try {
-		lpm = new LaunchPadX (*s, cpdi);
+		lpm = new LaunchPadX (*s);
 		/* do not set active here - wait for set_state() */
 	}
 	catch (std::exception & e) {
@@ -74,14 +74,14 @@ probe_lpmini_midi_protocol ()
 	return LaunchPadX::probe (i, o);
 }
 
-static std::vector<CPDeviceIdentifier>
+static std::map<std::string, std::vector<std::string>>
 enumerate_lpmini ()
 {
-	return { CPDeviceIdentifier ("Novation Launchpad", "Novation", "Launchpad Mini") };
+	return {{"Novation", {"Launchpad Mini"}}};
 }
 
 static ControlProtocolDescriptor lpmini_descriptor = {
-	/* name       */ "Novation Launchpad",
+	/* name       */ "Novation Launchpad Mini",
 	/* id         */ "uri://ardour.org/surfaces/lpmini:0",
 	/* module     */ 0,
 	/* available  */ 0,
@@ -90,7 +90,6 @@ static ControlProtocolDescriptor lpmini_descriptor = {
 	/* initialize */ new_lpmini,
 	/* destroy    */ delete_lpmini,
 	/* enumerate  */ enumerate_lpmini,
-	/* detected   */ nullptr
 };
 
 extern "C" ARDOURSURFACE_API ControlProtocolDescriptor* protocol_descriptor () { return &lpmini_descriptor; }

@@ -89,7 +89,7 @@ class US2400Protocol
 		TrackView,
 	};
 
-	US2400Protocol(ARDOUR::Session &, ARDOUR::CPDeviceIdentifier const &);
+	US2400Protocol(ARDOUR::Session &);
 	virtual ~US2400Protocol();
 
 	static US2400Protocol* instance() { return _instance; }

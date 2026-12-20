@@ -96,7 +96,7 @@ class LaunchPadX : public MIDISurface
 	bool light_logo();
 	void all_pads_out ();
 
-	LaunchPadX (ARDOUR::Session&, ARDOUR::CPDeviceIdentifier const &);
+	LaunchPadX (ARDOUR::Session&);
 	~LaunchPadX ();
 
 	static bool available ();
