@@ -429,8 +429,6 @@ ExportVideoDialog::audio_progress_display ()
 void
 ExportVideoDialog::finished (int status)
 {
-	delete _transcoder;
-	_transcoder = 0;
 	if (_aborted || status != 0) {
 		if (!_aborted) {
 			ARDOUR_UI::instance ()->popup_error (_("Video transcoding failed."));
