@@ -20,6 +20,8 @@
 
 using namespace PBD;
 
+thread_local unsigned int PBD::RWLock::shared_recursive_mutex::_count;
+
 RWLock::RWLock ()
 {
 }
