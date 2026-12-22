@@ -2259,27 +2259,19 @@ private:
 		RouteTimeAxisView* track;
 		GdkCursor*         drag_cursor;
 		GdkCursor*         predrag_cursor;
-		TimeAxisView*      bump_track;
-		double             start;
 		double             current;
 		double             previous;
 		bool               have_predrag_cursor;
-		int                direction;
 		bool               first_move;
-		bool               did_reorder;
 
 		TrackDrag (RouteTimeAxisView* rtav, ARDOUR::Session& s)
 			: track (rtav)
 			, drag_cursor (nullptr)
 			, predrag_cursor (nullptr)
-			, bump_track (nullptr)
-			, start (-1.)
 			, current (0.)
 			, previous (0.)
 			, have_predrag_cursor (false)
-			, direction (0)
 			, first_move (true)
-			, did_reorder (false)
 		{}
 
 	};

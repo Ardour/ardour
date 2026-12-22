@@ -721,7 +721,7 @@ ControlProtocolManager::discover_control_protocols ()
 	                             dylib_extension_pattern);
 
 	DEBUG_TRACE (DEBUG::ControlProtocols,
-	             string_compose (_("found %1 control protocols in %1\n"), cp_modules.size(), control_protocol_search_path ().to_string ()));
+	             string_compose (_("found %1 control protocols in %2\n"), cp_modules.size(), control_protocol_search_path ().to_string ()));
 
 	{
 		PBD::RWLock::WriterLock lm (_protocols_lock);

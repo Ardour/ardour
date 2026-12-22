@@ -209,6 +209,8 @@ ARDOUR_UI::set_session (Session *s)
 	_session->locations()->removed.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&ARDOUR_UI::handle_locations_change, this, _1), gui_context());
 	_session->config.ParameterChanged.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&ARDOUR_UI::session_parameter_changed, this, _1), gui_context ());
 
+	PresentationInfo::Change.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&ARDOUR_UI::update_ssc_status, this), gui_context());
+
 	/* Clocks are on by default after we are connected to a session, so show that here.
 	*/
 
