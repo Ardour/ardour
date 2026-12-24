@@ -766,11 +766,11 @@ Session::destroy ()
 	_io_graph_chain[0].reset ();
 	_io_graph_chain[1].reset ();
 
-	_io_tasklist.reset ();
-
 	_butler->drop_references ();
 	delete _butler;
 	_butler = 0;
+
+	_io_tasklist.reset ();
 
 	if (click_data != default_click) {
 		delete [] click_data;
