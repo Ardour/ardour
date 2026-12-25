@@ -172,3 +172,10 @@ RecorderGroupTabs::selected_routes () const
 	RouteList rl;
 	return rl;
 }
+
+StripableList
+RecorderGroupTabs::selected_stripables () const
+{
+	StripableList sl;
+	return sl;
+}

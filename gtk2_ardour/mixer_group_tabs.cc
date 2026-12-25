@@ -217,3 +217,13 @@ MixerGroupTabs::selected_routes () const
 	}
 	return rl;
 }
+
+StripableList
+MixerGroupTabs::selected_stripables () const
+{
+	StripableList sl;
+	for (AxisView* r : _mixer->selection().axes) {
+		sl.push_back (r->stripable());
+	}
+	return sl;
+}

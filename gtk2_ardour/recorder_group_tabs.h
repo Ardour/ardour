@@ -32,6 +32,7 @@ private:
 	void              draw_tab (cairo_t*, Tab const&);
 	ARDOUR::RouteList routes_for_tab (Tab const*) const;
 	ARDOUR::RouteList selected_routes () const;
+	ARDOUR::StripableList selected_stripables () const;
 	double            primary_coordinate (double, double) const;
 	double            visible_extent () const;
 

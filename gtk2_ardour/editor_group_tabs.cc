@@ -212,3 +212,18 @@ EditorGroupTabs::selected_routes () const
 
 	return rl;
 }
+
+StripableList
+EditorGroupTabs::selected_stripables () const
+{
+	StripableList sl;
+
+	for (auto const & tav : _editor.get_selection().tracks) {
+		StripableTimeAxisView* rtv = dynamic_cast<StripableTimeAxisView*> (tav);
+		if (rtv) {
+			sl.push_back (rtv->stripable());
+		}
+	}
+
+	return sl;
+}
