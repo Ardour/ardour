@@ -163,7 +163,7 @@ private:
 	void assign_some_to_master (uint32_t which, ARDOUR::RouteList, std::string vcaname = "");
 
 	void folderize_selection ();
-	void folder_setup_dialog_finished (int r, FolderSetupDialog* d, ARDOUR::RouteList rl);
+	void folder_setup_dialog_finished (int r, FolderSetupDialog* d, ARDOUR::StripableList);
 
 	ARDOUR::RouteList get_soloed ();
 	ARDOUR::RouteList get_rec_enabled ();
