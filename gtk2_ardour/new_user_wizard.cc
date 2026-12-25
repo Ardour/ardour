@@ -35,7 +35,6 @@
 
 #include <ytkmm/ytkmm.h>
 
-#include "pbd/basename.h"
 #include "pbd/failed_constructor.h"
 #include "pbd/scoped_file_descriptor.h"
 #include "pbd/file_utils.h"

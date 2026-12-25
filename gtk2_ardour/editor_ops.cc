@@ -40,7 +40,6 @@
 
 #include "pbd/convert.h"
 #include "pbd/error.h"
-#include "pbd/basename.h"
 #include "pbd/pthread_utils.h"
 #include "pbd/memento_command.h"
 #include "pbd/stacktrace.h"

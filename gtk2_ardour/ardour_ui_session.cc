@@ -41,7 +41,6 @@
 #include <ytkmm/progressbar.h>
 #include <ytkmm/stock.h>
 
-#include "pbd/basename.h"
 #include "pbd/localtime_r.h"
 #include "pbd/unwind.h"
 

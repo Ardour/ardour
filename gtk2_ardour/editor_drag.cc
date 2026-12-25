@@ -31,7 +31,6 @@
 #include <algorithm>
 #include <stdint.h>
 
-#include "pbd/basename.h"
 #include "pbd/memento_command.h"
 #include "pbd/stateful_diff_command.h"
 #include "pbd/unwind.h"
