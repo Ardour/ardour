@@ -49,6 +49,8 @@ class LIBARDOUR_API Folder : public Stripable, virtual public PBD::Stateful
 	virtual void remove (std::vector<std::shared_ptr<Stripable>>);
 	virtual void clear ();
 
+	bool contains (std::shared_ptr<Stripable>) const;
+
 	void gather ();
 
 	PBD::Signal<void(std::vector<std::shared_ptr<Stripable>>)> Added;

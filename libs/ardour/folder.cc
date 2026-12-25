@@ -144,3 +144,28 @@ Folder::gather ()
 
 	set_presentation_order (lowest_order);
 }
+
+bool
+Folder::contains (std::shared_ptr<Stripable> s) const
+{
+	std::vector<std::shared_ptr<Folder>> subfolders;
+
+	for (auto const & c : _contents) {
+		if (c == s) {
+			return true;
+		}
+		std::shared_ptr<Folder> cf (std::dynamic_pointer_cast<Folder> (c));
+		if (cf) {
+			subfolders.push_back (cf);
+		}
+	}
+
+	for (auto const & sf : subfolders) {
+		bool yn = sf->contains (s);
+		if (yn) {
+			return true;
+		}
+	}
+
+	return false;
+}
