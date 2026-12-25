@@ -16,6 +16,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include "pbd/unwind.h"
+
 #include "ardour/session.h"
 #include "ardour/bus_folder.h"
 #include "ardour/group_folder.h"
@@ -55,6 +57,7 @@ Session::add_folders (FolderList& new_folders)
 void
 Session::build_folders (uint32_t& order, std::shared_ptr<Folder> f, StripableList& global)
 {
+	PBD::Unwinder<bool> uw (_route_reorder_in_progress, true);
 	PresentationInfo::ChangeSuspender cs;
 
 	uint32_t level = (f ? f->folder_level() : 0);
