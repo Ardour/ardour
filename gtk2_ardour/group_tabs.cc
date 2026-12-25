@@ -547,9 +547,9 @@ GroupTabs::get_menu (std::shared_ptr<RouteGroup> g, bool in_tab_area)
 void
 GroupTabs::folderize_selection ()
 {
-	RouteList rl (selected_routes());
+	StripableList sl (selected_stripables());
 
-	if (rl.empty()) {
+	if (sl.empty()) {
 		return;
 	}
 
@@ -557,12 +557,12 @@ GroupTabs::folderize_selection ()
 	 */
 
 	FolderSetupDialog* fsd = new FolderSetupDialog (*_session);
-	fsd->signal_response().connect (sigc::bind (sigc::mem_fun (*this, &GroupTabs::folder_setup_dialog_finished), fsd, rl));
+	fsd->signal_response().connect (sigc::bind (sigc::mem_fun (*this, &GroupTabs::folder_setup_dialog_finished), fsd, sl));
 	fsd->present ();
 }
 
 void
-GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, RouteList rl)
+GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, StripableList sl)
 {
 	std::cerr << "response was " << r << std::endl;
 
@@ -578,8 +578,8 @@ GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, RouteList 
 	std::shared_ptr<RouteGroup> g (_session->new_route_group (d->name()));
 	_session->add_route_group (g);
 
-	for (auto & r : rl) {
-		g->add (r);
+	for (auto & s : sl) {
+		g->add (s);
 	}
 
 	g->make_subgroup (false, PreFader); /* 2nd argument is ignored because the first is false */
