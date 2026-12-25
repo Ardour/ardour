@@ -39,6 +39,7 @@ private:
 	}
 
 	ARDOUR::RouteList selected_routes () const;
+	ARDOUR::StripableList selected_stripables () const;
 
 	Mixer_UI* _mixer;
 };

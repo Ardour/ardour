@@ -119,6 +119,7 @@ private:
 	virtual ARDOUR::RouteList routes_for_tab (Tab const * t) const = 0;
 	virtual void add_menu_items (Gtk::Menu *, std::shared_ptr<ARDOUR::RouteGroup>) {}
 	virtual ARDOUR::RouteList selected_routes () const = 0;
+	virtual ARDOUR::StripableList selected_stripables () const = 0;
 
 	void add_new_from_items (Gtk::Menu_Helpers::MenuList&);
 

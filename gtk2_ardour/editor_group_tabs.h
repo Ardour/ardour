@@ -36,6 +36,7 @@ private:
 	ARDOUR::RouteList routes_for_tab (Tab const *) const;
 	void add_menu_items (Gtk::Menu *, std::shared_ptr<ARDOUR::RouteGroup>);
 	ARDOUR::RouteList selected_routes () const;
+	ARDOUR::StripableList selected_stripables () const;
 
 	double visible_extent () const { 
 		return get_height();
