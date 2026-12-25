@@ -32,6 +32,7 @@
 
 #include "ardour/audio_track.h"
 #include "ardour/debug.h"
+#include "ardour/folder.h"
 #include "ardour/midi_track.h"
 #include "ardour/route.h"
 #include "ardour/selection.h"
@@ -585,6 +586,15 @@ RouteListBase::add_stripables (StripableList& slist)
 		TreeModel::Row row;
 
 		if (std::dynamic_pointer_cast<VCA> (stripable)) {
+			row = *(_model->insert (insert_iter));
+
+			row[_columns.is_track]        = false;
+			row[_columns.is_input_active] = false;
+			row[_columns.is_midi]         = false;
+			row[_columns.activatable]     = true;
+
+		} else if (std::dynamic_pointer_cast<Folder> (stripable)) {
+
 			row = *(_model->insert (insert_iter));
 
 			row[_columns.is_track]        = false;

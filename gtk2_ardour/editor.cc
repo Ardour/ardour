@@ -5164,6 +5164,12 @@ Editor::redisplay_track_views ()
 
 	track_views.sort (TrackViewStripableSorter ());
 
+	std::cerr << "Track order in editor:\n";
+	for (auto const & tv : track_views) {
+		std::cerr << '\t' << tv->name() << " PIO " << tv->stripable()->presentation_info().order() << std::endl;
+	}
+	std::cerr << "----------------\n";
+
 	if (track_drag) { //  && track_drag->spacer) {
 		maybe_move_tracks ();
 	}
