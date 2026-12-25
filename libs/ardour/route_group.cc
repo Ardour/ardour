@@ -745,7 +745,7 @@ RouteGroup::make_subgroup (bool aux, Placement placement)
 	}
 
 	_subgroup_bus = rl.front();
-	_subgroup_bus->set_name (_name);
+	_subgroup_bus->set_name (string_compose ("%1 (bus)", _name));
 	_subgroup_bus->DropReferences.connect_same_thread (*this, std::bind (&RouteGroup::unset_subgroup_bus, this));
 
 	if (aux) {
