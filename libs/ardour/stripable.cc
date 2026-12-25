@@ -205,6 +205,11 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 	else if (a_flag & ARDOUR::PresentationInfo::Mixbus) {
 		cmp_a = 1;
 	}
+#else
+	else if (!_mixer_order && (a_flag & ARDOUR::PresentationInfo::MasterOut)) {
+		/* master before all in the editor */
+		cmp_a = -4;
+	}
 #endif
 	else if (_mixer_order && (a_flag & ARDOUR::PresentationInfo::MasterOut)) {
 		cmp_a = 4;
@@ -221,6 +226,11 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 	else if (b_flag & ARDOUR::PresentationInfo::Mixbus) {
 		cmp_b = 1;
 	}
+#else
+	else if (!_mixer_order && (b_flag & ARDOUR::PresentationInfo::MasterOut)) {
+		/* master before all in the editor */
+		cmp_b = -4;
+	}
 #endif
 	else if (_mixer_order && (b_flag & ARDOUR::PresentationInfo::MasterOut)) {
 		cmp_b = 4;
@@ -228,28 +238,60 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 
 	if (cmp_a == cmp_b) {
 
-		std::shared_ptr<Folder> af (a->folder_parent());
-		std::shared_ptr<Folder> bf (b->folder_parent());
+		/* either both ordinary stripables or both the same kind of
+		 * non-ordinary stripables (which is not possible for
+		 * singletons.
+		 */
 
-		if (!af && !bf) {
-			return a->presentation_info().order() < b->presentation_info().order();
-		}
-
-		if (af == bf) {
-			return a->presentation_info().order() < b->presentation_info().order();
-		}
+		std::shared_ptr<Folder> af (std::dynamic_pointer_cast<Folder> (a));
+		std::shared_ptr<Folder> bf (std::dynamic_pointer_cast<Folder> (b));
 
 		if (af) {
-			if (bf) {
-				return af->presentation_info().order() < bf->presentation_info().order();
+			if (af->contains (b)) {
+				return true;
 			} else {
-				/* a in folder, b is not */
-				a->top_folder_parent()->presentation_info().order() < b->presentation_info().order();
+			}
+		}
+
+		if (bf) {
+			if (bf->contains (a)) {
+				return false;
+			}
+		}
+
+		std::shared_ptr<Folder> apf (a->folder_parent());
+		std::shared_ptr<Folder> bpf (b->folder_parent());
+
+		if (!apf && !bpf) {
+			/* Neither a nor b is in a folder */
+			return a->presentation_info().order() < b->presentation_info().order();
+		}
+
+		if (apf == bpf) {
+			/* a and b are in the same folder, so just compare
+			   their orders directly.
+			*/
+			return a->presentation_info().order() < b->presentation_info().order();
+		}
+
+		if (apf) {
+			if (bpf) {
+				/* both a and b are in different folders, so
+				   compare their top level folder's orders
+				*/
+				return a->top_folder_parent()->presentation_info().order() < b->top_folder_parent()->presentation_info().order();
+			} else {
+				/* a in folder, b is not, so compare a's top
+				 * level folder order with b's own order
+				 */
+				return a->top_folder_parent()->presentation_info().order() < b->presentation_info().order();
 			}
 		} else {
-			if (bf) {
-				/* b in folder, a is not */
-				a->presentation_info().order() < b->top_folder_parent()->presentation_info().order();
+			if (bpf) {
+				/* b in folder, a is not, so compare b's top
+				 * level folder order with a's own order
+				 */
+				return a->presentation_info().order() < b->top_folder_parent()->presentation_info().order();
 			} else {
 				/* neither in folder, should be handled above */
 				/*NOTREACHED*/
@@ -257,8 +299,8 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 			}
 		}
 
-		/* NOTTREACHED */
-		return a->presentation_info().order() < b->presentation_info().order();
+		/*NOTREACHED*/
+		abort ();
 	}
 
 	return cmp_a < cmp_b;
