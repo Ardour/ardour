@@ -1866,6 +1866,15 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 		_track_canvas->get_pointer (x, y);
 	}
 
+	if (!_session) {
+		/* ArdourDialog::on_response() calls GUIIdle(), which can deliver
+		 * motion events before the session is created. Until then the
+		 * superclock rate is zero, so converting the pointer position
+		 * to samples would divide by zero.
+		 */
+		return false;
+	}
+
 	if (current_stepping_trackview) {
 		/* don't keep the persistent stepped trackview if the mouse moves */
 		current_stepping_trackview = 0;
