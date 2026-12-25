@@ -101,5 +101,6 @@ protected:
 	void choose_color ();
 
 	bool expand_collapse (GdkEventButton*);
+	void hide_show_children (bool);
 };
 

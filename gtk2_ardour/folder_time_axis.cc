@@ -128,32 +128,35 @@ FolderTimeAxisView::~FolderTimeAxisView ()
 bool
 FolderTimeAxisView::expand_collapse (GdkEventButton*)
 {
+	_expanded = !_expanded;
+	hide_show_children (_expanded);
+	return true;
+}
+
+void
+FolderTimeAxisView::hide_show_children (bool yn)
+{
 	std::vector<TimeAxisView*> tavs;
-	std::vector<std::shared_ptr<Track>> tracks;
+	std::vector<std::shared_ptr<Stripable>> stripables;
 
-	_folder->get_content_tracks (tracks);
+	_folder->get_contents (stripables);
 
-	for (auto const & t : tracks) {
-		TimeAxisView* stav = _editor.time_axis_view_from_stripable (t);
+	for (auto const & s : stripables) {
+		TimeAxisView* stav = _editor.time_axis_view_from_stripable (s);
 		if (stav) {
 			tavs.push_back (stav);
 		}
 	}
 
 	for (auto & tav : tavs) {
-		tav->set_marked_for_display (_expanded ? false : true);
+		tav->set_marked_for_display (yn);
 	}
 
 	std::shared_ptr<Stripable> master (_folder->get_master_stripable());
 	TimeAxisView* mtav = _editor.time_axis_view_from_stripable (master);
 	if (mtav) {
-		mtav->set_marked_for_display (_expanded ? false : true);
+		mtav->set_marked_for_display (yn);
 	}
-
-	_expanded = !_expanded;
-	// expander.set_icon (_expanded ? ArdourIcon::ArrowLeft : ArdourIcon::ArrowRight);
-
-	return true;
 }
 
 void
@@ -417,8 +420,14 @@ FolderTimeAxisView::set_marked_for_display (bool yn)
 {
 	if (_folder && (yn == _folder->presentation_info().hidden())) {
 		_folder->presentation_info().set_hidden (!yn);
+		if (yn) {
+			hide_show_children (true);
+		} else {
+			hide_show_children (false);
+		}
 		return true; // things changed
-	}
+ 	}
+
 	return false;
 }
 
