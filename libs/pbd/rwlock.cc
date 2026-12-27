@@ -20,7 +20,14 @@
 
 using namespace PBD;
 
-thread_local unsigned int PBD::RWLock::shared_recursive_mutex::_count;
+thread_local std::map<RWLock::shared_recursive_mutex*, unsigned int> RWLock::shared_recursive_mutex::_count;
+
+#ifdef MINGW_NATIVE_TLS
+unsigned int& RWLock::shared_recursive_mutex::get_count ()
+{
+	return _count[this];
+}
+#endif
 
 RWLock::RWLock ()
 {
