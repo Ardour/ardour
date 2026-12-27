@@ -1387,6 +1387,8 @@ Session::save_misc_port_state () const
 {
 	const std::string rcfile = Glib::build_filename (user_config_directory(), "session_port.rc");
 	XMLTree tree;
+
+	PBD::Mutex::Lock lm (port_state_lock);
 	XMLNode* root = _misc_port_state ? _misc_port_state : new XMLNode(X_("SessionPorts"));
 
 	if (_click_io) {

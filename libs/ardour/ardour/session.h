@@ -1682,6 +1682,8 @@ private:
 	PBD::Mutex save_source_lock;
 	PBD::Mutex peak_cleanup_lock;
 
+	mutable PBD::Mutex port_state_lock;
+
 	int        load_options (const XMLNode&);
 	int        load_state (std::string snapshot_name, bool from_template = false);
 	static int parse_stateful_loading_version (const std::string&);

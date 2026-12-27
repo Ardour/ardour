@@ -1067,9 +1067,6 @@ Session::setup_click_state (const XMLNode* node)
 void
 Session::update_misc_port_state (IOChange change)
 {
-	if (!_misc_port_state) {
-		return;
-	}
 	if (0 == (change.type & IOChange::ConnectionsChanged)) {
 		return;
 	}
@@ -1077,6 +1074,16 @@ Session::update_misc_port_state (IOChange change)
 		return;
 	}
 	if (reconnection_in_progress ()) {
+		return;
+	}
+
+	/* this may be called from the backend's main_process_thread
+	 * via PortManager::connect_callback, Port::port_connected_or_disconnected.
+	 * We should delegate this to use the main event-loop instead
+	 * or butler-thread for this to be lock-free.
+	 */
+	PBD::Mutex::Lock lm (port_state_lock);
+	if (!_misc_port_state) {
 		return;
 	}
 
