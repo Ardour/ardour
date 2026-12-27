@@ -1571,7 +1571,6 @@ SoundFileOmega::reset_options ()
 	bool src_needed;
 	bool must_copy;
 	bool selection_includes_multichannel;
-	bool selection_can_be_embedded_with_links = check_link_status (_session, paths);
 	ImportMode mode;
 
 	/* See if we are thinking about importing any MIDI files */
@@ -1734,10 +1733,11 @@ SoundFileOmega::reset_options ()
 	 * or any file if we are under nsm control */
 	must_copy |= _session->get_nsm_state() || have_a_midi_file || notebook.get_current_page() == 2;
 
-	if (must_copy || !selection_can_be_embedded_with_links) {
+	if (must_copy) {
 		file_reference_combo.set_active (0);
 	}
-	file_reference_combo.set_sensitive (!must_copy && selection_can_be_embedded_with_links);
+
+	file_reference_combo.set_sensitive (!must_copy);
 
 	return true;
 }
@@ -1810,36 +1810,6 @@ SoundFileOmega::check_info (const vector<string>& paths, bool& same_size, bool& 
 	}
 
 	return err;
-}
-
-
-bool
-SoundFileOmega::check_link_status (const Session* s, const vector<string>& paths)
-{
-	std::string tmpdir(Glib::build_filename (s->session_directory().sound_path(), "linktest"));
-
-	if (g_mkdir (tmpdir.c_str(), 0744)) {
-		if (errno != EEXIST) {
-			return false;
-		}
-	}
-
-	for (vector<string>::const_iterator i = paths.begin(); i != paths.end(); ++i) {
-
-		std::string dst(Glib::build_filename (tmpdir, Glib::path_get_basename (*i)));
-
-		/* can we link ? */
-		if (PBD::hard_link (/*existing file*/(*i), dst)) {
-			::g_unlink (dst.c_str());
-		} else {
-			PBD::remove_directory (tmpdir);
-			return false;
-		}
-	}
-
-	PBD::remove_directory (tmpdir);
-
-	return true;
 }
 
 SoundFileChooser::SoundFileChooser (string title, ARDOUR::Session* s)
