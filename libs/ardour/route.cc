@@ -1526,7 +1526,6 @@ Route::remove_processor (std::shared_ptr<Processor> processor, ProcessorStreams*
 
 	bool routing_processor_removed = false;
 
-	processor_max_streams.reset();
 
 	{
 		PBD::Mutex::Lock lx (AudioEngine::instance()->process_lock (), PBD::Mutex::NotLock);
@@ -1546,6 +1545,8 @@ Route::remove_processor (std::shared_ptr<Processor> processor, ProcessorStreams*
 			/* what? */
 			return 1;
 		}
+
+		processor_max_streams.reset();
 
 		/* stop redirects that send signals to JACK ports
 		 * from causing noise as a result of no longer being run
