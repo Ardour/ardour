@@ -70,11 +70,7 @@ Stripable::set_folder_parent (std::shared_ptr<Folder> f)
 std::shared_ptr<Folder>
 Stripable::top_folder_parent() const
 {
-	/* It is an error to call this on a Stripable that does not have a
-	 * folder parent
-	 */
 	std::shared_ptr<Folder> pf = _folder_parent.lock();
-	assert (pf);
 
 	while (pf) {
 		std::shared_ptr<Folder> f = pf->folder_parent();
