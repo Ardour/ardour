@@ -104,7 +104,7 @@ Session::process (pframes_t nframes)
 
 	_engine.main_thread()->get_buffers ();
 
-	std::shared_ptr<GraphChain> io_graph_chain = _io_graph_chain[0];
+	 GraphChainPtr io_graph_chain = _io_graph_chain[0];
 	if (io_graph_chain) {
 		PortManager::falloff_cache_calc (nframes, nominal_sample_rate ());
 		_process_graph->process_io_plugs (io_graph_chain, nframes, 0);
@@ -211,7 +211,7 @@ Session::no_roll (pframes_t nframes)
 
 	_global_locate_pending = locate_pending ();
 
-	std::shared_ptr<GraphChain> graph_chain = _graph_chain;
+	GraphChainPtr graph_chain = _graph_chain;
 	if (graph_chain) {
 		DEBUG_TRACE(DEBUG::ProcessThreads,"calling graph/no-roll\n");
 		_process_graph->routes_no_roll(graph_chain, nframes, _transport_sample, end_sample, non_realtime_work_pending());
@@ -256,7 +256,7 @@ Session::process_routes (pframes_t nframes, bool& need_butler)
 
 	_global_locate_pending = locate_pending();
 
-	std::shared_ptr<GraphChain> graph_chain = _graph_chain;
+	GraphChainPtr graph_chain = _graph_chain;
 	if (graph_chain) {
 		DEBUG_TRACE(DEBUG::ProcessThreads,"calling graph/process-routes\n");
 		if (_process_graph->process_routes (graph_chain, nframes, start_sample, end_sample, need_butler) < 0) {

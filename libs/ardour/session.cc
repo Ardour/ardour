@@ -760,11 +760,11 @@ Session::destroy ()
 	Stateful::loading_state_version = 0;
 
 	/* drop GraphNode references */
-	_graph_chain.reset ();
+	_graph_chain.store (GraphChainPtr());
 	_current_route_graph = GraphEdges ();
 
-	_io_graph_chain[0].reset ();
-	_io_graph_chain[1].reset ();
+	_io_graph_chain[0].store (GraphChainPtr());
+	_io_graph_chain[1].store (GraphChainPtr());
 
 	_butler->drop_references ();
 	delete _butler;
@@ -2681,9 +2681,9 @@ Session::rechain_process_graph (GraphNodeList& g)
 			 * However, the graph-chain may be in use (session process), and the last reference
 			 * be helf by the process-callback. So we delegate deletion to the butler thread.
 			 */
-			_graph_chain = std::shared_ptr<GraphChain> (new GraphChain (g, edges), std::bind (&rt_safe_delete<GraphChain>, this, _1));
+			_graph_chain.store (GraphChainPtr (new GraphChain (g, edges), std::bind (&rt_safe_delete<GraphChain>, this, _1)));
 		} else {
-			_graph_chain.reset ();
+			_graph_chain.store (GraphChainPtr ());
 		}
 
 		_current_route_graph = edges;
@@ -2700,7 +2700,7 @@ Session::rechain_ioplug_graph (bool pre)
 	std::shared_ptr<IOPlugList const> io_plugins (_io_plugins.reader ());
 
 	if (io_plugins->empty ()) {
-		_io_graph_chain[pre ? 0 : 1].reset ();
+		_io_graph_chain[pre ? 0 : 1].store (GraphChainPtr ());
 		return true;
 	}
 
@@ -2714,7 +2714,7 @@ Session::rechain_ioplug_graph (bool pre)
 	GraphEdges edges;
 
 	if (topological_sort (gnl, edges)) {
-		_io_graph_chain[pre ? 0 : 1] = std::shared_ptr<GraphChain> (new GraphChain (gnl, edges), std::bind (&rt_safe_delete<GraphChain>, this, _1));
+		_io_graph_chain[pre ? 0 : 1] = GraphChainPtr (new GraphChain (gnl, edges), std::bind (&rt_safe_delete<GraphChain>, this, _1));
 		return true;
 	}
 	return false;
@@ -6907,7 +6907,8 @@ Session::empty() const
 
 bool
 Session::plot_process_graph (std::string const& file_name) const {
-	return _graph_chain ? _graph_chain->plot (file_name) : false;
+	GraphChainPtr graph = _graph_chain;
+	return graph ? graph->plot (file_name) : false;
 }
 
 void

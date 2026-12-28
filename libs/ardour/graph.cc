@@ -430,7 +430,7 @@ again:
 }
 
 int
-Graph::process_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool& need_butler)
+Graph::process_routes (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool& need_butler)
 {
 	DEBUG_TRACE (DEBUG::ProcessThreads, string_compose ("graph execution from %1 to %2 = %3\n", start_sample, end_sample, nframes));
 
@@ -458,7 +458,7 @@ Graph::process_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes, sam
 }
 
 int
-Graph::routes_no_roll (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool non_rt_pending)
+Graph::routes_no_roll (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool non_rt_pending)
 {
 	DEBUG_TRACE (DEBUG::ProcessThreads, string_compose ("no-roll graph execution from %1 to %2 = %3\n", start_sample, end_sample, nframes));
 
@@ -485,7 +485,7 @@ Graph::routes_no_roll (std::shared_ptr<GraphChain> chain, pframes_t nframes, sam
 }
 
 int
-Graph::silence_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes)
+Graph::silence_routes (GraphChainPtr chain, pframes_t nframes)
 {
 	DEBUG_TRACE (DEBUG::ProcessThreads, string_compose ("silence graph execution from %1 for = %2\n", nframes));
 
@@ -508,7 +508,7 @@ Graph::silence_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes)
 }
 
 int
-Graph::process_io_plugs (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample)
+Graph::process_io_plugs (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample)
 {
 	DEBUG_TRACE (DEBUG::ProcessThreads, string_compose ("IOPlug graph execution at %1 for %2\n", start_sample, nframes));
 

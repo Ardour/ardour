@@ -2392,8 +2392,13 @@ private:
 
 	friend class IOPlug;
 	std::shared_ptr<Graph>      _process_graph;
-	std::shared_ptr<GraphChain> _graph_chain;
-	std::shared_ptr<GraphChain> _io_graph_chain[2];
+#if __cplusplus >= 202002L
+	std::atomic<std::shared_ptr<GraphChain>> _graph_chain;
+	std::atomic<std::shared_ptr<GraphChain>> _io_graph_chain[2];
+#else
+	boost::atomic_shared_ptr<GraphChain> _graph_chain;
+	boost::atomic_shared_ptr<GraphChain> _io_graph_chain[2];
+#endif
 
 	void resort_routes_using (std::shared_ptr<RouteList>);
 	void resort_io_plugs ();

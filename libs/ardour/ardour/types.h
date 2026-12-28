@@ -38,6 +38,10 @@
 #include <set>
 #include <vector>
 
+#if __cplusplus < 202002L
+#include <boost/smart_ptr/atomic_shared_ptr.hpp>
+#endif
+
 #include <sys/types.h>
 #include <pthread.h>
 
@@ -87,6 +91,7 @@ class Trigger;
 class VCA;
 class AutomationControl;
 class SlavableAutomationControl;
+struct GraphChain;
 
 typedef float    Sample;
 typedef float    pan_t;
@@ -114,6 +119,11 @@ typedef std::list<std::shared_ptr<Region> > RegionList;
 typedef std::set<std::shared_ptr<Playlist> > PlaylistSet;
 typedef std::list<std::shared_ptr<RouteGroup>> RouteGroupList;
 	
+#if __cplusplus >= 202002L
+	using GraphChainPtr = std::shared_ptr<GraphChain>;
+#else
+	using GraphChainPtr = boost::shared_ptr<GraphChain>;
+#endif
 
 struct IOChange {
 

@@ -74,10 +74,10 @@ public:
 	Graph (Session& session);
 
 	/* public API for use by session-process */
-	int process_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool& need_butler);
-	int routes_no_roll (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool non_rt_pending);
-	int silence_routes (std::shared_ptr<GraphChain> chain, pframes_t nframes);
-	int process_io_plugs (std::shared_ptr<GraphChain> chain, pframes_t nframes, samplepos_t start_sample);
+	int process_routes (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool& need_butler);
+	int routes_no_roll (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool non_rt_pending);
+	int silence_routes (GraphChainPtr chain, pframes_t nframes);
+	int process_io_plugs (GraphChainPtr chain, pframes_t nframes, samplepos_t start_sample);
 
 	bool     in_process_thread () const;
 	uint32_t n_threads () const;
