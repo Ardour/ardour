@@ -236,7 +236,7 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 
 		/* either both ordinary stripables or both the same kind of
 		 * non-ordinary stripables (which is not possible for
-		 * singletons.
+		 * singletons).
 		 */
 
 		std::shared_ptr<Folder> af (std::dynamic_pointer_cast<Folder> (a));
@@ -244,13 +244,14 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 
 		if (af) {
 			if (af->contains (b)) {
+				/* a is a folder and contains b */
 				return true;
-			} else {
 			}
 		}
 
 		if (bf) {
 			if (bf->contains (a)) {
+				/* b is a folder and contains a */
 				return false;
 			}
 		}
@@ -258,14 +259,9 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 		std::shared_ptr<Folder> apf (a->folder_parent());
 		std::shared_ptr<Folder> bpf (b->folder_parent());
 
-		if (!apf && !bpf) {
-			/* Neither a nor b is in a folder */
-			return a->presentation_info().order() < b->presentation_info().order();
-		}
-
-		if (apf == bpf) {
-			/* a and b are in the same folder, so just compare
-			   their orders directly.
+		if (apf = bpf) {
+			/* Neither a nor b is in a folder OR a and b are in the
+			   same folder. Just compare their presentation orders directly.
 			*/
 			return a->presentation_info().order() < b->presentation_info().order();
 		}
