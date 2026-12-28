@@ -1965,6 +1965,7 @@ VST3PI::set_non_realtime (bool yn)
 int32
 VST3PI::count_channels (Vst::MediaType media, Vst::BusDirection dir, Vst::BusType type)
 {
+	DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::count_channels media: %1 ; dir: %2 type: %3 \n", media, dir, type));
 	/* see also libs/ardour/vst3_scan.cc count_channels */
 	int32 n_busses   = _component->getBusCount (media, dir);
 	int32 n_channels = 0;
@@ -1973,6 +1974,8 @@ VST3PI::count_channels (Vst::MediaType media, Vst::BusDirection dir, Vst::BusTyp
 		if (_component->getBusInfo (media, dir, i, bus) == kResultTrue && bus.busType == type) {
 			std::string bus_name     = tchar_to_utf8 (bus.name);
 			bool        is_sidechain = (type == Vst::kAux) && (dir == Vst::kInput);
+
+			DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::count_channels bus: %1 ('%2') ; count: %3\n", i, bus_name, bus.channelCount));
 
 			if (media == Vst::kEvent) {
 #if 0
@@ -2346,6 +2349,38 @@ VST3PI::set_event_bus_state (bool enable)
 	}
 }
 
+static void assign_speaker_arr (Vst::SpeakerArrangement& sa, uint32_t chn, bool no_mono)
+{
+	/* This needs work for busses >= 64 channels.
+	 * also bitset shifting only work until 1 << 18 (speaker layout 11.2.6)
+	 * ~/src/ardour/libs/vst3/pluginterfaces/vst/vstspeaker.h
+	 */
+	if (chn > 63) {
+		sa = 0xffffffffffffffff;
+		return;
+	}
+	if (chn == 1 && no_mono) {
+		sa = Vst::kSpeakerL;
+		return;
+	}
+	switch (chn) {
+		case 1:
+			sa = Vst::SpeakerArr::kMono;
+			break;
+		case 2:
+			sa = Vst::SpeakerArr::kStereo;
+			break;
+		case 4:
+			sa = Vst::SpeakerArr::k40Music;
+			break;
+		case 5:
+			sa = Vst::SpeakerArr::k50;
+		default:
+			sa = ((uint64_t)1 << chn) - 1;
+			break;
+	}
+}
+
 void
 VST3PI::request_bus_layout (uint32_t in, uint32_t aux_in, uint32_t out)
 {
@@ -2360,48 +2395,42 @@ VST3PI::request_bus_layout (uint32_t in, uint32_t aux_in, uint32_t out)
 	VSTSpeakerArrangements sa_in;
 	VSTSpeakerArrangements sa_out;
 
-	/* This needs work for busses >= 64 channels.
-	 * also bitset shifting only work until 1 << 18 (speaker layout 11.2.6)
-	 * ~/src/ardour/libs/vst3/pluginterfaces/vst/vstspeaker.h
-	 */
-	Vst::SpeakerArrangement sa = ((uint64_t)1 << in) - 1;
-	if (in == 1 /*Vst::SpeakerArr::kSpeakerL */ && !_no_kMono) {
-		sa = Vst::SpeakerArr::kMono; /* 1 << 19 */
-	} else if (in > 63) {
-		sa = 0xffffffffffffffff;
+	Vst::SpeakerArrangement sa;
+
+	/* Inputs */
+	assign_speaker_arr (sa, in, _no_kMono);
+
+	if (_n_bus_in > 0) {
+		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout bus-width = %1 ; in[%2] = %3%4 \n", in, 0, std::hex, sa));
+		sa_in.push_back (sa);
+	}
+
+	if (_n_bus_in > 1) {
+		assign_speaker_arr (sa, aux_in, false);
+		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout bus-width = %1 ; in[%2] = %3%4 \n", in, 0, std::hex, sa));
+		sa_in.push_back (sa);
 	}
 
 	while (sa_in.size () < (VSTSpeakerArrangements::size_type) _n_bus_in) {
 		size_t  const bn    = sa_in.size ();
 		int32_t const n_chn = _bus_channel_cnt_in[bn];
 
-		Vst::SpeakerArrangement s = sa;
-		if (n_chn > 0 && sa != Vst::SpeakerArr::kMono) {
-			s &= ((uint64_t)1 << n_chn) - 1;
-		}
+		assign_speaker_arr (sa, aux_in, false);
 
-		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout bus-width = %1 ; in[%2] = %3%4 \n", n_chn, bn, std::hex, s));
-		sa_in.push_back (s);
-
-		if (n_chn > 0) {
-			sa = sa >> n_chn;
-		}
-		if (sa_in.size () == 1) {
-			/* add aux inputs */
-			sa |= ((uint64_t)1 << aux_in) - 1;
-		}
+		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout bus-width = %1 ; in[%2] = %3%4 \n", n_chn, bn, std::hex, sa));
+		sa_in.push_back (sa);
 	}
 
-	sa = ((uint64_t)1 << out) - 1;
-	if (out == 1 /*Vst::SpeakerArr::kSpeakerL */ && !_no_kMono) {
-		sa = Vst::SpeakerArr::kMono; /* 1 << 19 */
-	} else if (out > 63) {
-		sa = 0xffffffffffffffff;
+	/* Outputs */
+	assign_speaker_arr (sa, out, _no_kMono);
+	if (_n_bus_out > 1 && out < 64) {
+		/* if there is more than one output bus, do not reconfigure busses, but use their defaults */
+		sa = ((uint64_t)1 << out) - 1;
 	}
 
 	while (sa_out.size () < (VSTSpeakerArrangements::size_type) _n_bus_out) {
 		size_t  const bn    = sa_out.size ();
-		int32_t const n_chn = _bus_channel_cnt_out[bn];
+		int32_t const n_chn = _n_bus_out > 1 ? _bus_channel_cnt_out[bn] : 0;
 
 		Vst::SpeakerArrangement s = sa;
 
@@ -2425,6 +2454,40 @@ VST3PI::request_bus_layout (uint32_t in, uint32_t aux_in, uint32_t out)
 
 	DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout setBusArrangements ins = %1 outs = %2 | rv = %3\n", sa_in.size (), sa_out.size (), rv));
 
+	/* now get the actual values and set those
+	 * https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Change+History/3.0.0/Multiple+Dynamic+IO.html
+	 */
+
+	sa_in.clear ();
+	sa_out.clear ();
+	for (int32 i = 0; i < _n_bus_in; ++i) {
+		Vst::SpeakerArrangement arr;
+		if (_processor->getBusArrangement (Vst::kInput, i, arr) == kResultOk) {
+			int cc = Vst::SpeakerArr::getChannelCount (arr);
+			DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI: Input BusArrangements: %1 chan: %2 bits: %3%4\n", i, cc, std::hex, arr));
+			_bus_info_in[i].n_used_chn = cc;
+			sa_in.push_back (arr);
+		}
+	}
+	for (int32 i = 0; i < _n_bus_out; ++i) {
+		Vst::SpeakerArrangement arr;
+		if (_processor->getBusArrangement (Vst::kOutput, i, arr) == kResultOk) {
+			int cc = Vst::SpeakerArr::getChannelCount (arr);
+			DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI: Output BusArrangements: %1 chan: %2 bits: %3%4\n", i, cc, std::hex, arr));
+			_bus_info_out[i].n_used_chn = cc;
+			sa_out.push_back (arr);
+		}
+	}
+
+#ifndef NDEBUG
+	rv =
+#endif
+	_processor->setBusArrangements (sa_in.size () > 0 ? &sa_in[0] : &null_arrangement, sa_in.size (),
+	                                sa_out.size () > 0 ? &sa_out[0] : &null_arrangement, sa_out.size ());
+
+	DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::request_bus_layout setBusArrangements ins = %1 outs = %2 | rv = %3\n", sa_in.size (), sa_out.size (), rv));
+
+	/* now update the channel-count */
 	query_io_config ();
 
 	if (was_active) {
@@ -2475,16 +2538,12 @@ VST3PI::enable_io (std::vector<bool> const& ins, std::vector<bool> const& outs, 
 		 /* use all channels before the last connected one */
 		for (int32_t i = n_chn - 1; i >= 0; --i) {
 			if (ins[cnt + i] || enable) {
-				sa |= (uint64_t)1 << i;
 				 ++_bus_info_in[sa_in.size ()].n_used_chn;
 				enable = true;
 			}
 		}
+		assign_speaker_arr (sa, _bus_info_in[sa_in.size ()].n_used_chn, _no_kMono);
 		cnt += n_chn;
-		/* special case for Left only == Mono */
-		if (sa == 1 /*Vst::SpeakerArr::kSpeakerL */ && !_no_kMono) {
-			sa = Vst::SpeakerArr::kMono; /* 1 << 19 */
-		}
 
 		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::enable_io: activateBus (kAudio, kInput, %1, %2) used-chn: %3 spk-arr: %4\n", sa_in.size (), enable, _bus_info_in[sa_in.size ()].n_used_chn, std::hex, sa));
 		_component->activateBus (Vst::kAudio, Vst::kInput, sa_in.size (), enable);
@@ -2504,11 +2563,13 @@ VST3PI::enable_io (std::vector<bool> const& ins, std::vector<bool> const& outs, 
 				enable = true;
 			}
 		}
-		cnt += n_chn;
-		/* special case for Left only == Mono */
-		if (sa == 1 /*Vst::SpeakerArr::kSpeakerL */ && !_no_kMono) {
-			sa = Vst::SpeakerArr::kMono; /* 1 << 19 */
+		/* single bus, don't use bitset for mono or quadrophonic */
+		if (_n_bus_out == 1 || sa == 1) {
+			assign_speaker_arr (sa, _bus_info_in[sa_in.size ()].n_used_chn, _no_kMono);
 		}
+
+		cnt += n_chn;
+
 		DEBUG_TRACE (DEBUG::VST3Config, string_compose ("VST3PI::enable_io: activateBus (kAudio, kOutput, %1, %2) used-chn: %3 spk-arr: %4\n", sa_out.size (), enable, _bus_info_out[sa_out.size ()].n_used_chn, std::hex, sa));
 		_component->activateBus (Vst::kAudio, Vst::kOutput, sa_out.size (), enable);
 		sa_out.push_back (sa);
