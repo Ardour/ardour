@@ -73,6 +73,9 @@ Folder::add (std::vector<std::shared_ptr<Stripable>> adds)
 {
 	PBD::RWLock::WriterLock lm (contents_lock);
 	for (auto & s : adds) {
+		if (s->is_singleton()) {
+			continue;
+		}
 		_contents.push_back (s);
 		s->DropReferences.connect_same_thread (content_connections, std::bind (&Folder::content_going_away, this, std::weak_ptr<Stripable> (s)));
 	}
