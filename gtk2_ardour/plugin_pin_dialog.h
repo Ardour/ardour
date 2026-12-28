@@ -129,6 +129,11 @@ private:
 	Gtk::Table* _sidechain_tbl;
 	Glib::RefPtr<Gtk::SizeGroup> _pm_size_group;
 
+	Gtk::Label _lbl_requested_audio_in;
+	Gtk::Label _lbl_requested_midi_in;
+	Gtk::Label _lbl_configured_audio_out;
+	Gtk::Label _lbl_configured_midi_out;
+
 	void plugin_reconfigured ();
 	void update_element_pos ();
 	void refill_sidechain_table ();
@@ -183,6 +188,7 @@ private:
 	void port_connected_or_disconnected (std::weak_ptr<ARDOUR::Port>, std::weak_ptr<ARDOUR::Port>);
 	void port_pretty_name_changed (std::string);
 	void property_changed (PBD::PropertyChange const&);
+	void update_labels_and_sensitivity ();
 
 	bool sc_input_press (GdkEventButton *, std::weak_ptr<ARDOUR::Port>);
 	bool sc_input_release (GdkEventButton *);
@@ -199,6 +205,7 @@ private:
 	uint32_t _n_plugins;
 	ARDOUR::ChanCount _in, _ins, _out;
 	ARDOUR::ChanCount _sinks, _sources;
+	ARDOUR::ChanCount _requested_sinks;
 
 	double _bxw2, _bxh2;
 	double _pin_box_size;

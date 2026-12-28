@@ -155,6 +155,7 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 		box = manage (new HBox ());
 		box->set_border_width (2);
 		box->pack_start (_add_input_audio, true, false);
+		box->pack_start (_lbl_requested_audio_in, true, false);
 		box->pack_start (_del_input_audio, true, false);
 		f = manage (new Frame ());
 		f->set_label (_("Audio Input Pins"));
@@ -164,6 +165,7 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 		box = manage (new HBox ());
 		box->set_border_width (2);
 		box->pack_start (_add_input_midi, true, false);
+		box->pack_start (_lbl_requested_midi_in, true, false);
 		box->pack_start (_del_input_midi, true, false);
 		f = manage (new Frame ());
 		f->set_label (_("MIDI Input Pins"));
@@ -173,6 +175,7 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 		box = manage (new HBox ());
 		box->set_border_width (2);
 		box->pack_start (_add_plugin, true, false);
+		box->pack_start (*manage (new Label ("")));
 		box->pack_start (_del_plugin, true, false);
 		f = manage (new Frame ());
 		f->set_label (_("Instances"));
@@ -183,6 +186,7 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 	box = manage (new HBox ());
 	box->set_border_width (2);
 	box->pack_start (_add_output_audio, true, false);
+	box->pack_start (_lbl_configured_audio_out, true, false);
 	box->pack_start (_del_output_audio, true, false);
 	f = manage (new Frame ());
 	f->set_label (_("Audio Out"));
@@ -192,6 +196,7 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 	box = manage (new HBox ());
 	box->set_border_width (2);
 	box->pack_start (_add_output_midi, true, false);
+	box->pack_start (_lbl_configured_midi_out, true, false);
 	box->pack_start (_del_output_midi, true, false);
 	f = manage (new Frame ());
 	f->set_label (_("MIDI Out"));
@@ -234,6 +239,9 @@ PluginPinWidget::PluginPinWidget (std::shared_ptr<ARDOUR::PluginInsert> pi)
 	show_all ();
 
 	plugin_reconfigured ();
+
+	_requested_sinks = _sinks;
+	update_labels_and_sensitivity ();
 
 	darea.add_events (Gdk::BUTTON_PRESS_MASK|Gdk::BUTTON_RELEASE_MASK|Gdk::POINTER_MOTION_MASK);
 	darea.signal_size_request ().connect (sigc::mem_fun (*this, &PluginPinWidget::darea_size_request));
@@ -355,8 +363,6 @@ PluginPinWidget::plugin_reconfigured ()
 		_del_output_midi.set_sensitive (_out.n_midi () > 0 && _out.n_total () > 1);
 		_add_input_audio.set_sensitive (true);
 		_add_input_midi.set_sensitive (true);
-		_del_input_audio.set_sensitive (_sinks.n_audio () > 0 && _sinks.n_total () > 1);
-		_del_input_midi.set_sensitive (_sinks.n_midi () > 0 && _sinks.n_total () > 1);
 		_out_presets.set_sensitive (false);
 		_out_presets.set_text (_("Manual"));
 	} else {
@@ -365,14 +371,13 @@ PluginPinWidget::plugin_reconfigured ()
 		_del_plugin.set_sensitive (false);
 		_add_input_audio.set_sensitive (false);
 		_add_input_midi.set_sensitive (false);
-		_del_input_audio.set_sensitive (false);
-		_del_input_midi.set_sensitive (false);
 		_add_output_audio.set_sensitive (false);
 		_add_output_midi.set_sensitive (false);
 		_del_output_audio.set_sensitive (false);
 		_del_output_midi.set_sensitive (false);
 		_out_presets.set_sensitive (true);
 		refill_output_presets ();
+		_requested_sinks = _sinks;
 	}
 
 	if (!_pi->has_sidechain () && _sidechain_selector) {
@@ -381,6 +386,7 @@ PluginPinWidget::plugin_reconfigured ()
 	}
 
 	refill_sidechain_table ();
+	update_labels_and_sensitivity ();
 
 	/* update elements */
 
@@ -1651,6 +1657,7 @@ PluginPinWidget::reset_configuration ()
 	if (!rv) {
 		error_message_dialog (_("Failed to reset plugin configuration."));
 	}
+	update_labels_and_sensitivity ();
 }
 
 void
@@ -1699,7 +1706,7 @@ PluginPinWidget::add_remove_plugin_clicked (bool add)
 void
 PluginPinWidget::add_remove_port_clicked (bool add, ARDOUR::DataType dt)
 {
-	ChanCount out = _out;
+	ChanCount& out = _out;
 	ChanCount sinks = _sinks;
 	assert (add || out.get (dt) > 0);
 	uint32_t n_before = std::min (out.get (dt), _sources.get (dt) * _n_plugins);
@@ -1738,11 +1745,31 @@ void
 PluginPinWidget::add_remove_inpin_clicked (bool add, ARDOUR::DataType dt)
 {
 	ChanCount out = _out;
-	ChanCount sinks = _sinks;
+	ChanCount& sinks = _requested_sinks;
 	assert (add || sinks.get (dt) > 0);
 	sinks.set (dt, sinks.get (dt) + (add ? 1 : -1));
-	if (!_route ()->customize_plugin_insert (_pi, _n_plugins, out, sinks)) {
+	if (!_route ()->customize_plugin_insert (_pi, _n_plugins, out, _requested_sinks)) {
 		error_message_dialog (_("Failed to alter plugin input configuration."));
+	}
+	update_labels_and_sensitivity ();
+}
+
+void
+PluginPinWidget::update_labels_and_sensitivity ()
+{
+	uint32_t n_audio = _requested_sinks.get (DataType::AUDIO);
+	uint32_t n_midi  = _requested_sinks.get (DataType::MIDI);
+	_lbl_requested_audio_in.set_text (string_compose ("%1", n_audio));
+	_lbl_requested_midi_in.set_text (string_compose ("%1", n_midi));
+	_lbl_configured_audio_out.set_text (string_compose ("%1", _out.get (DataType::AUDIO)));
+	_lbl_configured_midi_out.set_text (string_compose ("%1", _out.get (DataType::MIDI)));
+
+	if (_pi->custom_cfg ()) {
+		_del_input_audio.set_sensitive (n_audio > 0);
+		_del_input_midi.set_sensitive (n_midi > 0);
+	} else {
+		_del_input_audio.set_sensitive (false);
+		_del_input_midi.set_sensitive (false);
 	}
 }
 
