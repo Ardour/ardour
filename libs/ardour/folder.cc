@@ -62,8 +62,10 @@ Folder::get_content_tracks (std::vector<std::shared_ptr<Track>> & ret) const
 }
 
 void
-Folder::add (std::shared_ptr<Stripable>)
+Folder::add (std::shared_ptr<Stripable> s)
 {
+	std::vector<std::shared_ptr<Stripable>> vs ({s});
+	add (vs);
 }
 
 void
