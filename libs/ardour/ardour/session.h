@@ -723,6 +723,7 @@ public:
 	XMLNode* instant_xml (const std::string& str);
 
 	XMLNode* misc_port_state () { return _misc_port_state; };
+	PBD::Mutex& misc_port_state_lock () const { return port_state_lock; }
 
 	enum StateOfTheState {
 		Clean = 0x0,

@@ -642,6 +642,7 @@ Auditioner::output_changed (IOChange change)
 	if (_session.reconnection_in_progress ()) {
 		return;
 	}
+	PBD::Mutex::Lock lm (_session.misc_port_state_lock ());
 	if (_session.misc_port_state ()) {
 		update_misc_port_state (*_session.misc_port_state ());
 	}
