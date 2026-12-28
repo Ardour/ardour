@@ -53,6 +53,7 @@
 #include "pbd/natsort.h"
 #include "pbd/pthread_utils.h"
 #include "pbd/string_convert.h"
+#include "pbd/unwind.h"
 #include "pbd/xml++.h"
 
 #include <gtkmm2ext/utils.h>
@@ -1592,70 +1593,70 @@ SoundFileOmega::reset_options ()
 	string existing_choice;
 	vector<string> action_strings;
 
-	resetting_ourselves = true;
+	{
+		PBD::Unwinder<bool> uw (resetting_ourselves, true);
 
-	if (chooser.get_filter() == &audio_filter) {
+		if (chooser.get_filter() == &audio_filter) {
 
-		/* AUDIO */
+			/* AUDIO */
 
-		if (selected_audio_track_cnt > 0) {
-			if (channel_combo.get_active_text().length()) {
-				ImportDisposition id = get_channel_disposition();
+			if (selected_audio_track_cnt > 0) {
+				if (channel_combo.get_active_text().length()) {
+					ImportDisposition id = get_channel_disposition();
 
-				switch (id) {
-				case Editing::ImportDistinctFiles:
-					if (selected_audio_track_cnt == paths.size()) {
+					switch (id) {
+					case Editing::ImportDistinctFiles:
+						if (selected_audio_track_cnt == paths.size()) {
+							action_strings.push_back (importmode2string (ImportToTrack));
+						}
+						break;
+
+					case Editing::ImportDistinctChannels:
+						/* XXX it would be nice to allow channel-per-selected track
+						   but its too hard we don't want to deal with all the
+						   different per-file + per-track channel configurations.
+						*/
+						break;
+
+					default:
 						action_strings.push_back (importmode2string (ImportToTrack));
+						break;
 					}
-					break;
+				}
+			}
 
-				case Editing::ImportDistinctChannels:
-					/* XXX it would be nice to allow channel-per-selected track
-					   but its too hard we don't want to deal with all the
-					   different per-file + per-track channel configurations.
-					*/
-					break;
+		}  else {
 
-				default:
-					action_strings.push_back (importmode2string (ImportToTrack));
+			/* MIDI ONLY */
+
+			if (selected_midi_track_cnt > 0) {
+				action_strings.push_back (importmode2string (ImportToTrack));
+			}
+		}
+
+		action_strings.push_back (importmode2string (ImportAsTrack));
+		action_strings.push_back (importmode2string (ImportAsRegion));
+
+		existing_choice = action_combo.get_active_text();
+
+		set_popdown_strings (action_combo, action_strings);
+
+		/* preserve any existing choice, if possible */
+		if (existing_choice.length()) {
+			vector<string>::iterator x;
+			for (x = action_strings.begin(); x != action_strings.end(); ++x) {
+				if (*x == existing_choice) {
+					action_combo.set_active_text (existing_choice);
 					break;
 				}
 			}
-		}
-
-	}  else {
-
-		/* MIDI ONLY */
-
-		if (selected_midi_track_cnt > 0) {
-			action_strings.push_back (importmode2string (ImportToTrack));
-		}
-	}
-
-	action_strings.push_back (importmode2string (ImportAsTrack));
-	action_strings.push_back (importmode2string (ImportAsRegion));
-
-	existing_choice = action_combo.get_active_text();
-
-	set_popdown_strings (action_combo, action_strings);
-
-	/* preserve any existing choice, if possible */
-	if (existing_choice.length()) {
-		vector<string>::iterator x;
-		for (x = action_strings.begin(); x != action_strings.end(); ++x) {
-			if (*x == existing_choice) {
-				action_combo.set_active_text (existing_choice);
-				break;
+			if (x == action_strings.end()) {
+				action_combo.set_active_text (action_strings.front());
 			}
-		}
-		if (x == action_strings.end()) {
+		} else {
 			action_combo.set_active_text (action_strings.front());
 		}
-	} else {
-		action_combo.set_active_text (action_strings.front());
 	}
-
-	resetting_ourselves = false;
 
 	if ((mode = get_mode()) == ImportAsRegion) {
 		where_combo.set_sensitive (false);
@@ -1698,30 +1699,31 @@ SoundFileOmega::reset_options ()
 		}
 	}
 
-	resetting_ourselves = true;
 
-	existing_choice = channel_combo.get_active_text();
+	{
+		PBD::Unwinder<bool> uw (resetting_ourselves, true);
 
-	set_popdown_strings (channel_combo, channel_strings);
+		existing_choice = channel_combo.get_active_text();
 
-	/* preserve any existing choice, if possible */
+		set_popdown_strings (channel_combo, channel_strings);
 
-	if (existing_choice.length()) {
-		vector<string>::iterator x;
-		for (x = channel_strings.begin(); x != channel_strings.end(); ++x) {
-			if (*x == existing_choice) {
-				channel_combo.set_active_text (existing_choice);
-				break;
+		/* preserve any existing choice, if possible */
+
+		if (existing_choice.length()) {
+			vector<string>::iterator x;
+			for (x = channel_strings.begin(); x != channel_strings.end(); ++x) {
+				if (*x == existing_choice) {
+					channel_combo.set_active_text (existing_choice);
+					break;
+				}
 			}
-		}
-		if (x == channel_strings.end()) {
+			if (x == channel_strings.end()) {
+				channel_combo.set_active_text (channel_strings.front());
+			}
+		} else {
 			channel_combo.set_active_text (channel_strings.front());
 		}
-	} else {
-		channel_combo.set_active_text (channel_strings.front());
 	}
-
-	resetting_ourselves = false;
 
 	if (src_needed) {
 		src_combo.set_sensitive (true);
@@ -1751,9 +1753,9 @@ SoundFileOmega::bad_file_message()
 			   Gtk::MESSAGE_INFO,
 			   Gtk::BUTTONS_OK);
 	msg.run ();
-	resetting_ourselves = true;
+
+	PBD::Unwinder<bool> uw (resetting_ourselves, true);
 	chooser.unselect_uri (chooser.get_preview_uri());
-	resetting_ourselves = false;
 
 	return false;
 }
