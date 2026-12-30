@@ -86,7 +86,7 @@ ThreadBuffers::ensure_buffers (ChanCount howmany, size_t custom)
 	delete[] scratch_automation_buffer;
 	scratch_automation_buffer = new gain_t[audio_buffer_size];
 
-	allocate_pan_automation_buffers (audio_buffer_size, howmany.n_audio (), false);
+	allocate_pan_automation_buffers (audio_buffer_size, std::max (npan_buffers, howmany.n_audio ()), true);
 }
 
 void
