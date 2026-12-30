@@ -1093,6 +1093,8 @@ LV2Plugin::~LV2Plugin ()
 	DEBUG_TRACE(DEBUG::LV2, string_compose("%1 destroy\n", name()));
 
 	deactivate();
+	/* the worker thread may still be in work(), join it before the instance is freed */
+	delete _worker;
 	cleanup();
 
 #ifdef LV2_EXTENDED
@@ -1122,7 +1124,6 @@ LV2Plugin::~LV2Plugin ()
 
 	delete _to_ui;
 	delete _from_ui;
-	delete _worker;
 	delete _state_worker;
 
 	if (_atom_ev_buffers) {
