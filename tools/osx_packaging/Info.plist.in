@@ -24,8 +24,6 @@
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>@EXECUTABLE@</string>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>en-US</string>
 	<key>CFBundleLocalizations</key>
 	<array>@LOCALIZATIONS@
 	</array>
