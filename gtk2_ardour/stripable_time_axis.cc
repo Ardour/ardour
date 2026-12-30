@@ -268,3 +268,28 @@ StripableTimeAxisView::hide_all_automation (bool apply_to_selection)
 		}
 	}
 }
+
+void
+StripableTimeAxisView::setup_folder_indent ()
+{
+	Gtkmm2ext::container_clear (folder_indent, true);
+
+	if (!_stripable) {
+		return;
+	}
+
+	for (uint32_t n = 0; n < _stripable->folder_level(); ++n) {
+		Gtk::DrawingArea *fblank = manage (new Gtk::DrawingArea());
+		fblank->set_size_request (10, -1);
+		fblank->show ();
+		folder_indent.pack_start (*fblank, false, false);
+	}
+
+	if (_stripable->folder_level()) {
+		time_axis_hbox.pack_start (folder_indent, false, false);
+		time_axis_hbox.reorder_child (folder_indent, 0);
+		folder_indent.show ();
+	} else if (folder_indent.get_parent()) {
+		folder_indent.get_parent()->remove (folder_indent);
+	}
+}

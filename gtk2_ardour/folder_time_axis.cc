@@ -212,6 +212,9 @@ FolderTimeAxisView::set_folder (std::shared_ptr<Folder> f)
 	_folder->solo_control()->Changed.connect (folder_connections, invalidator (*this), std::bind (&FolderTimeAxisView::update_solo_display, this), gui_context());
 	_folder->mute_control()->Changed.connect (folder_connections, invalidator (*this), std::bind (&FolderTimeAxisView::update_mute_display, this), gui_context());
 	_folder->DropReferences.connect (folder_connections, invalidator (*this), std::bind (&FolderTimeAxisView::self_delete, this), gui_context());
+	_folder->FolderChanged.connect (*this, invalidator (*this), std::bind (&StripableTimeAxisView::setup_folder_indent, this), gui_context());
+
+	setup_folder_indent ();
 
 	solo_button.set_controllable (_folder->solo_control());
 	mute_button.set_controllable (_folder->mute_control());

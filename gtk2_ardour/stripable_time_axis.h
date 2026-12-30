@@ -47,6 +47,8 @@ public:
 
 	virtual bool is_folder() const { return false; }
 
+	void setup_folder_indent ();
+
 protected:
 	void reset_samples_per_pixel ();
 	virtual void set_samples_per_pixel (double);
@@ -82,5 +84,6 @@ protected:
 
 	ArdourCanvas::Canvas& parent_canvas;
 	bool                  no_redraw;
+	Gtk::HBox             folder_indent;
 };
 
