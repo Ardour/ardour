@@ -47,6 +47,7 @@ public:
 	gain_t*    scratch_automation_buffer;
 	pan_t**    pan_automation_buffer;
 	uint32_t   npan_buffers;
+	uint32_t   npan_samples;
 
 private:
 	void allocate_pan_automation_buffers (samplecnt_t nframes, uint32_t howmany, bool force);

@@ -40,6 +40,7 @@ ThreadBuffers::ThreadBuffers ()
 	, scratch_automation_buffer (0)
 	, pan_automation_buffer (0)
 	, npan_buffers (0)
+	, npan_samples (0)
 {
 }
 
@@ -96,7 +97,7 @@ ThreadBuffers::allocate_pan_automation_buffers (samplecnt_t nframes, uint32_t ho
 
 	howmany = max (2U, howmany);
 
-	if (!force && howmany <= npan_buffers) {
+	if (!force && howmany <= npan_buffers && npan_samples >= nframes) {
 		return;
 	}
 
@@ -115,4 +116,5 @@ ThreadBuffers::allocate_pan_automation_buffers (samplecnt_t nframes, uint32_t ho
 	}
 
 	npan_buffers = howmany;
+	npan_samples = nframes;
 }
