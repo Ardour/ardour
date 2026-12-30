@@ -53,13 +53,14 @@ EditorGroupTabs::compute_tabs () const
 	tab.from = 0;
 
 	int32_t y = 0;
-	for (TrackViewList::iterator i = _editor.track_views.begin(); i != _editor.track_views.end(); ++i) {
 
-		if ((*i)->marked_for_display() == false) {
+	for (auto & tv : _editor.track_views) {
+
+		if (tv->marked_for_display() == false) {
 			continue;
 		}
 
-		std::shared_ptr<RouteGroup> g ((*i)->route_group ());
+		std::shared_ptr<RouteGroup> g (tv->route_group ());
 		std::shared_ptr<RouteGroup> tab_group (tab.group.lock());
 
 		if (g != tab_group) {
@@ -75,7 +76,7 @@ EditorGroupTabs::compute_tabs () const
 			}
 		}
 
-		y += (*i)->effective_height ();
+		y += tv->effective_height ();
 	}
 
 	if (tab.group.lock()) {
@@ -157,13 +158,13 @@ EditorGroupTabs::routes_for_tab (Tab const * t) const
 	RouteList routes;
 	int32_t y = 0;
 
-	for (TrackViewList::iterator i = _editor.track_views.begin(); i != _editor.track_views.end(); ++i) {
+	for (auto & tv : _editor.track_views) {
 
-		if ((*i)->marked_for_display() == false) {
+		if (tv->marked_for_display() == false) {
 			continue;
 		}
 
-		RouteTimeAxisView* rtv = dynamic_cast<RouteTimeAxisView*> (*i);
+		RouteTimeAxisView* rtv = dynamic_cast<RouteTimeAxisView*> (tv);
 		if (rtv) {
 
 			if (y >= t->to) {
@@ -171,14 +172,14 @@ EditorGroupTabs::routes_for_tab (Tab const * t) const
 				break;
 			}
 
-			double const h = y + (*i)->effective_height() / 2;
+			double const h = y + tv->effective_height() / 2;
 
 			if (t->from < h && t->to > h) {
 				routes.push_back (rtv->route ());
 			}
 		}
 
-		y += (*i)->effective_height ();
+		y += tv->effective_height ();
 	}
 
 	return routes;
@@ -203,8 +204,8 @@ EditorGroupTabs::selected_routes () const
 {
 	RouteList rl;
 
-	for (TrackSelection::iterator i = _editor.get_selection().tracks.begin(); i != _editor.get_selection().tracks.end(); ++i) {
-		RouteTimeAxisView* rtv = dynamic_cast<RouteTimeAxisView*> (*i);
+	for (auto & tv : _editor.get_selection().tracks) {
+		RouteTimeAxisView* rtv = dynamic_cast<RouteTimeAxisView*> (tv);
 		if (rtv) {
 			rl.push_back (rtv->route());
 		}
