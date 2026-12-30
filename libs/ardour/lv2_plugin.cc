@@ -1051,6 +1051,7 @@ LV2Plugin::set_block_size (pframes_t nframes)
 {
 	if (_impl->opts_iface) {
 		LV2_URID atom_Int = _uri_map.uri_to_id(LV2_ATOM__Int);
+		const bool reactivate = _was_activated && _impl->block_length != (int32_t)nframes;
 		_impl->block_length = nframes;
 		LV2_Options_Option block_size_option[] = {
 			{ LV2_OPTIONS_INSTANCE, 0, _uri_map.uri_to_id ("http://lv2plug.in/ns/ext/buf-size#nominalBlockLength"),
@@ -1058,6 +1059,10 @@ LV2Plugin::set_block_size (pframes_t nframes)
 			{ LV2_OPTIONS_INSTANCE, 0, 0, 0, 0, NULL }
 		};
 		_impl->opts_iface->set (_impl->instance->lv2_handle, block_size_option);
+		if (reactivate) {
+			deactivate ();
+			activate ();
+		}
 	}
 
 	return 0;
