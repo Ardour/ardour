@@ -1093,6 +1093,10 @@ LV2Plugin::~LV2Plugin ()
 	DEBUG_TRACE(DEBUG::LV2, string_compose("%1 destroy\n", name()));
 
 	deactivate();
+
+	delete _worker;
+	delete _state_worker;
+
 	cleanup();
 
 #ifdef LV2_EXTENDED
@@ -1122,8 +1126,6 @@ LV2Plugin::~LV2Plugin ()
 
 	delete _to_ui;
 	delete _from_ui;
-	delete _worker;
-	delete _state_worker;
 
 	if (_atom_ev_buffers) {
 		LV2_Evbuf**  b = _atom_ev_buffers;
