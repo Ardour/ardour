@@ -516,7 +516,7 @@ Session::process_with_events (pframes_t nframes)
 	}
 
 	if (events.empty() || next_event == events.end()) {
-		try_run_lua (nframes); // also during export ?? ->move to process_without_events()
+		try_run_lua (nframes);
 		/* lua scripts may inject events */
 		while (_n_lua_scripts > 0 && pending_events.read (&ev, 1) == 1) {
 			merge_event (ev);
@@ -715,6 +715,10 @@ Session::process_without_events (pframes_t nframes)
 	}
 
 	click (_transport_sample, nframes);
+
+	if (_exporting) {
+		try_run_lua (nframes);
+	}
 
 	TriggerBox::begin_process_cycle();
 	maybe_find_pending_cue ();
