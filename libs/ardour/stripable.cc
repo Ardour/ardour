@@ -259,7 +259,7 @@ Stripable::Sorter::operator() (std::shared_ptr<ARDOUR::Stripable> a, std::shared
 		std::shared_ptr<Folder> apf (a->folder_parent());
 		std::shared_ptr<Folder> bpf (b->folder_parent());
 
-		if (apf = bpf) {
+		if (apf == bpf) {
 			/* Neither a nor b is in a folder OR a and b are in the
 			   same folder. Just compare their presentation orders directly.
 			*/
