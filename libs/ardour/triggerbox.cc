@@ -2486,6 +2486,14 @@ MIDITrigger::check_edit_swap (timepos_t const & time, bool playing, BufferSet& b
 
 		if (pending->rt_midibuffer) {
 			old_rtmb = rt_midibuffer.exchange (pending->rt_midibuffer);
+			if (playing) {
+				/* update iter, adjust read index to point to to the current play position
+				 *
+				 * We re/abuse MIDITrigger::tempo_map_changed which updates the iterator,
+				 * though strictly speaking we need to do less work than that method.
+				 */
+				tempo_map_changed ();
+			}
 		}
 
 		if (iter < rt_midibuffer.load()->size()) {
