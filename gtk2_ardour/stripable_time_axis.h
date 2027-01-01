@@ -84,6 +84,6 @@ protected:
 
 	ArdourCanvas::Canvas& parent_canvas;
 	bool                  no_redraw;
-	Gtk::HBox             folder_indent;
+	Gtk::DrawingArea      folder_indent;
 };
 
