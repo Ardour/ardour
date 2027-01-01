@@ -110,6 +110,35 @@ UnknownProcessor::state () const
 	return *(new XMLNode (_state));
 }
 
+PluginType
+UnknownProcessor::type () const
+{
+	std::string str;
+	_state.get_property ("type", str);
+
+	if (str == X_("ladspa") || str == X_("Ladspa")) { /* handle old school sessions */
+		return ARDOUR::LADSPA;
+	} else if (str == X_("lv2")) {
+		return ARDOUR::LV2;
+	} else if (str == X_("windows-vst")) {
+		return ARDOUR::Windows_VST;
+	} else if (str == X_("lxvst")) {
+		return ARDOUR::LXVST;
+	} else if (str == X_("mac-vst")) {
+		return ARDOUR::MacVST;
+	} else if (str == X_("audiounit")) {
+		return ARDOUR::AudioUnit;
+	} else if (str == X_("luaproc")) {
+		return ARDOUR::Lua;
+	} else if (str == X_("vst3")) {
+		return ARDOUR::VST3;
+	} else {
+		PBD::error << string_compose (_("unknown plugin type %1 in plugin insert state"), str) << endmsg;
+		assert (0);
+		return ARDOUR::LADSPA; // whatever
+	}
+}
+
 bool
 UnknownProcessor::can_support_io_configuration (const ChanCount &in, ChanCount & out) {
 	if (have_ioconfig && in == *saved_input) {
