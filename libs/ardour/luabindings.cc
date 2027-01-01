@@ -515,13 +515,8 @@ LuaBindings::common (lua_State* L)
 {
 	luabridge::getGlobalNamespace (L)
 		.beginNamespace ("PBD")
-
-		.addFunction ("open_uri", (bool (*) (const std::string&))&PBD::open_uri)
-		.addFunction ("open_uri", &PBD::open_folder)
-
 		.addFunction ("equivalent_paths", &PBD::equivalent_paths)
 		.addFunction ("exists_and_writable", &PBD::exists_and_writable)
-		.addFunction ("remove_directory", &PBD::remove_directory)
 		.addFunction ("tmp_writable_directory", &PBD::tmp_writable_directory)
 
 		.beginClass <PBD::ID> ("ID")
@@ -3667,6 +3662,12 @@ LuaBindings::non_rt (lua_State* L)
 	 * must be called after ::common()
 	 */
 	luabridge::getGlobalNamespace (L)
+		.beginNamespace ("PBD")
+		.addFunction ("open_uri", (bool (*) (const std::string&))&PBD::open_uri)
+		.addFunction ("open_uri", &PBD::open_folder)
+		.addFunction ("remove_directory", &PBD::remove_directory)
+		.endNamespace ()
+
 		.beginNamespace ("ARDOUR")
 		.beginClass <Session> ("Session")
 		.addFunction ("save_state", &Session::save_state)
