@@ -167,6 +167,7 @@ using namespace Temporal;
 
 bool Session::_disable_all_loaded_plugins = false;
 bool Session::_bypass_all_loaded_plugins = false;
+bool Session::_disable_lua_scripts = false;
 std::atomic<unsigned int> Session::_name_id_counter (0);
 
 PBD::Signal<void(std::string)> Session::Dialog;
