@@ -34,7 +34,7 @@ LuaState::LuaState(bool enable_sandbox, bool rt_safe)
 	if (enable_sandbox) {
 		sandbox (rt_safe);
 	} else {
-		do_command ("os.exit = nil os.setlocale = nil");
+		do_command ("os.exit = nil os.setlocale = nil os.execute = nil");
 	}
 }
 
@@ -96,7 +96,7 @@ LuaState::tweak_rt_gc () {
 
 void
 LuaState::sandbox (bool rt_safe) {
-	do_command ("dofile = nil require = nil dofile = nil package = nil debug = nil os.exit = nil os.setlocale = nil rawget = nil rawset = nil coroutine = nil module = nil");
+	do_command ("dofile = nil require = nil dofile = nil package = nil debug = nil os.exit = nil os.setlocale = nil rawget = nil rawset = nil coroutine = nil module = nil os.rename = nil os.remove = nil os.execute = nil");
 	if (rt_safe) {
 		do_command ("os = nil io = nil loadfile = nil");
 	}
