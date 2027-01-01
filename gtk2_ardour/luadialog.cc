@@ -50,23 +50,8 @@ Message::Message (std::string const& title, std::string const& msg, Message::Mes
 int
 Message::run ()
 {
-
-	bool splash_pushed = false;
-	Splash* spl = Splash::exists () ? Splash::instance() : NULL;
-	if (spl && spl->get_visible()) {
-		spl->pop_back_for (_message_dialog);
-		splash_pushed = true;
-	}
-
 	int rv = _message_dialog.run ();
 	_message_dialog.hide ();
-
-	if (splash_pushed) {
-		spl = Splash::exists () ? Splash::instance() : NULL;
-		if (spl) {
-			spl->pop_front_for (_message_dialog);
-		}
-	}
 
 	switch (rv) {
 		case Gtk::RESPONSE_OK:
