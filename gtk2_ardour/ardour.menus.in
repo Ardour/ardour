@@ -512,6 +512,8 @@
       <menuitem action='find-and-display-stripable'/>
       <menuitem action='duplicate-routes'/>
       <separator/>
+      <menuitem action='folderize-selection'/>
+      <separator/>
       <menuitem action='track-record-enable-toggle'/>
       <menuitem action='track-solo-toggle'/>
       <menuitem action='track-mute-toggle'/>

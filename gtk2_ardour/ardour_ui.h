@@ -123,6 +123,7 @@ class BigTransportWindow;
 class BundleManager;
 class EngineControl;
 class ExportVideoDialog;
+class FolderSetupDialog;
 class KeyEditor;
 class LocationUIWindow;
 class LuaScriptManager;
@@ -414,7 +415,9 @@ public:
 
 	RegionUISettingsManager region_ui_settings_manager;
 
-protected:
+	void folderize_selection ();
+
+ protected:
 	friend class PublicEditor;
 
 	void toggle_use_monitor_section ();
@@ -875,5 +878,8 @@ private:
 
 	PBD::ScopedConnection ssc_connection;
 	void update_ssc_status ();
+
+	void folder_setup_dialog_finished (int r, FolderSetupDialog* d, ARDOUR::StripableList sl);
+
 };
 

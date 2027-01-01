@@ -31,7 +31,6 @@
 
 #include "gtkmm2ext/doi.h"
 
-#include "folder_dialog.h"
 #include "gui_thread.h"
 #include "route_group_dialog.h"
 #include "group_tabs.h"
@@ -540,51 +539,8 @@ GroupTabs::get_menu (std::shared_ptr<RouteGroup> g, bool in_tab_area)
 	items.push_back (MenuElem (_("Enable All Groups"), sigc::mem_fun(*this, &GroupTabs::activate_all)));
 	items.push_back (MenuElem (_("Disable All Groups"), sigc::mem_fun(*this, &GroupTabs::disable_all)));
 	items.push_back (SeparatorElem());
-	items.push_back (MenuElem (_("Create Folder from Selection"), sigc::mem_fun (*this, &GroupTabs::folderize_selection)));
+	items.push_back (MenuElem (_("Create Folder from Selection"), sigc::mem_fun (ARDOUR_UI::instance(), &ARDOUR_UI::folderize_selection)));
 	return _menu;
-}
-
-void
-GroupTabs::folderize_selection ()
-{
-	StripableList sl (selected_stripables());
-
-	if (sl.empty()) {
-		return;
-	}
-
-	/* Go get a name (later other stuff too)
-	 */
-
-	FolderSetupDialog* fsd = new FolderSetupDialog (*_session);
-	fsd->signal_response().connect (sigc::bind (sigc::mem_fun (*this, &GroupTabs::folder_setup_dialog_finished), fsd, sl));
-	fsd->present ();
-}
-
-void
-GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, StripableList sl)
-{
-	if (r != RESPONSE_OK) {
-		delete_when_idle (d);
-		return;
-	}
-
-	if (!d->name_check ()) {
-		return;
-	}
-
-	std::shared_ptr<RouteGroup> g (_session->new_route_group (d->name()));
-	_session->add_route_group (g);
-
-	for (auto & s : sl) {
-		g->add (s);
-	}
-
-	g->make_subgroup (false, PreFader); /* 2nd argument is ignored because the first is false */
-
-	_session->folderize (g);
-
-	delete_when_idle (d);
 }
 
 void

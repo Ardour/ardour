@@ -42,10 +42,12 @@
 #include "ardour/control_protocol_manager.h"
 #include "ardour/profile.h"
 #include "ardour/session.h"
+#include "ardour/selection.h"
 
 #include "control_protocol/control_protocol.h"
 #include "control_protocol/basic_ui.h"
 
+#include "gtkmm2ext/doi.h"
 #include "gtkmm2ext/keyboard.h"
 #include "gtkmm2ext/utils.h"
 
@@ -57,6 +59,7 @@
 #include "big_transport_window.h"
 #include "bundle_manager.h"
 #include "dsp_stats_window.h"
+#include "folder_dialog.h"
 #include "global_port_matrix.h"
 #include "gui_object.h"
 #include "gui_thread.h"
@@ -1137,3 +1140,65 @@ ARDOUR_UI::format_button_press (GdkEventButton* ev)
 	}
 	return true;
 }
+
+void
+ARDOUR_UI::folderize_selection ()
+{
+	if (!_session) {
+		return;
+	}
+
+	CoreSelection::StripableAutomationControls sacs;
+
+	_session->selection().get_stripables (sacs);
+
+	std::set<std::shared_ptr<Stripable> > unique_stripables;
+
+	for (auto const & sac : sacs) {
+		unique_stripables.insert (sac.stripable);
+	}
+
+	StripableList sl;
+
+	for (auto const & s : unique_stripables) {
+		sl.push_back (s);
+	}
+
+	if (sl.empty()) {
+		return;
+	}
+
+	/* Go get a name (later other stuff too)
+	 */
+
+	FolderSetupDialog* fsd = new FolderSetupDialog (*_session);
+	fsd->signal_response().connect (sigc::bind (sigc::mem_fun (*this, &ARDOUR_UI::folder_setup_dialog_finished), fsd, sl));
+	fsd->present ();
+}
+
+void
+ARDOUR_UI::folder_setup_dialog_finished (int r, FolderSetupDialog* d, StripableList sl)
+{
+	if (r != RESPONSE_OK) {
+		delete_when_idle (d);
+		return;
+	}
+
+	if (!d->name_check ()) {
+		return;
+	}
+
+	std::shared_ptr<RouteGroup> g (_session->new_route_group (d->name()));
+	_session->add_route_group (g);
+
+	for (auto & s : sl) {
+		g->add (s);
+	}
+
+	g->make_subgroup (false, PreFader); /* 2nd argument is ignored because the first is false */
+
+	_session->folderize (g);
+
+	delete_when_idle (d);
+}
+
