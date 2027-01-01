@@ -331,6 +331,7 @@ Session::Session (AudioEngine &eng,
 	, _bundles (new BundleList)
 	, _bundle_xml_node (0)
 	, _engine_state (0)
+	, _lua_script_state (0)
 	, _clicking (false)
 	, _click_rec_only (false)
 	, click_data (0)
@@ -733,7 +734,7 @@ Session::destroy ()
 	/* clear state tree so that no references to objects are held any more */
 
 	delete _engine_state;
-
+	delete _lua_script_state;
 	delete _misc_port_state;
 	_misc_port_state = 0;
 

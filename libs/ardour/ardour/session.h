@@ -2217,6 +2217,7 @@ private:
 	int load_bundles (XMLNode const &);
 
 	mutable XMLNode* _engine_state;
+	mutable XMLNode* _lua_script_state;
 
 	int  backend_sync_callback (TransportState, samplepos_t);
 

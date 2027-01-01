@@ -303,7 +303,7 @@ RegionFxPlugin::set_state (const XMLNode& node, int version)
 	if (_plugins.empty()) {
 		std::shared_ptr<Plugin> plugin;
 
-		if (!_session.get_disable_all_loaded_plugins ()) {
+		if (!_session.get_disable_all_loaded_plugins () && !(_session.get_disable_lua_scripts () || type != Lua)) {
 			plugin = find_and_load_plugin (_session, node, type, unique_id, any_vst);
 		}
 

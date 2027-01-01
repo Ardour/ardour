@@ -3664,7 +3664,7 @@ Route::set_processor_state (XMLNode const& node, int version, XMLProperty const*
 		           prop->value() == "vst3" ||
 		           prop->value() == "audiounit") {
 
-			if (_session.get_disable_all_loaded_plugins ()) {
+			if (_session.get_disable_all_loaded_plugins () || (_session.get_disable_lua_scripts () && prop->value() == "luaproc")) {
 				processor.reset (new UnknownProcessor (_session, node, this));
 			} else {
 				processor.reset (new PluginInsert (_session, tdp));
@@ -5530,7 +5530,8 @@ Route::unknown_processors () const
 
 	PBD::RWLock::ReaderLock lm (_processor_lock);
 	for (auto & proc : _processors) {
-		if (std::dynamic_pointer_cast<UnknownProcessor const> (proc)) {
+		auto ukp = std::dynamic_pointer_cast<UnknownProcessor const> (proc);
+		if (ukp && !(_session.get_disable_lua_scripts () || ukp->type() != Lua)) {
 			p.push_back (proc->name ());
 		}
 	}
