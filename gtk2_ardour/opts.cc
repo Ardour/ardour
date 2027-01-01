@@ -111,25 +111,26 @@ ARDOUR_COMMAND_LINE::parse_opts (int argc, char *argv[])
 		execname++;
 	}
 
+	/* clang-format off */
 	const struct option longopts[] = {
-		{ "version", 0, 0, 'v' },
-		{ "help", 0, 0, 'h' },
-		{ "no-announcements", 0, 0, 'a' },
-		{ "actions", 0, 0, 'A' },
-		{ "bindings", 0, 0, 'b' },
-		{ "bypass-plugins", 0, 0, 'B' },
-		{ "disable-plugins", 0, 0, 'd' },
-		{ "debug", 1, 0, 'D' },
-		{ "no-splash", 0, 0, 'n' },
-		{ "menus", 1, 0, 'm' },
-		{ "name", 1, 0, 'c' },
-		{ "new", 1, 0, 'N' },
-		{ "no-hw-optimizations", 0, 0, 'O' },
-		{ "sync", 0, 0, 'S' },
-		{ "template", 1, 0, 'T' },
-		{ "no-connect-ports", 0, 0, 'P' },
-		{ 0, 0, 0, 0 }
+		{ "version",             no_argument,       0, 'v' },
+		{ "help",                no_argument,       0, 'h' },
+		{ "no-announcements",    no_argument,       0, 'a' },
+		{ "actions",             no_argument,       0, 'A' },
+		{ "bindings",            no_argument,       0, 'b' },
+		{ "bypass-plugins",      no_argument,       0, 'B' },
+		{ "disable-plugins",     no_argument,       0, 'd' },
+		{ "debug",               required_argument, 0, 'D' },
+		{ "no-splash",           no_argument,       0, 'n' },
+		{ "menus",               required_argument, 0, 'm' },
+		{ "name",                required_argument, 0, 'c' },
+		{ "new",                 required_argument, 0, 'N' },
+		{ "no-hw-optimizations", no_argument,       0, 'O' },
+		{ "sync",                no_argument,       0, 'S' },
+		{ "template",            required_argument, 0, 'T' },
+		{ "no-connect-ports",    no_argument,       0, 'P' },
 	};
+	/* clang-format on */
 
 	int option_index = 0;
 	int c = 0;
