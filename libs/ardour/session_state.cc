@@ -2785,7 +2785,7 @@ Session::set_state (const XMLNode& node, int version)
 		_mixer_scenes.resize (n_scenes);
 		for (auto const n : child->children () ) {
 			uint64_t index = 0;
-			if (n->get_property("index", index)) {
+			if (n->get_property("index", index) && index < n_scenes) {
 				_mixer_scenes[index] = std::shared_ptr<MixerScene> (new MixerScene (*this));
 				_mixer_scenes[index]->set_state (*n, version);
 			}
