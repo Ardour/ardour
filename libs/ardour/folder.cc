@@ -174,3 +174,17 @@ Folder::contains (std::shared_ptr<Stripable> s) const
 
 	return false;
 }
+
+void
+Folder::propagate_folder_changed ()
+{
+	{
+		PBD::RWLock::ReaderLock lm (contents_lock);
+
+		for (auto & s : _contents) {
+			s->propagate_folder_changed ();
+		}
+	}
+
+	Stripable::propagate_folder_changed ();
+}
