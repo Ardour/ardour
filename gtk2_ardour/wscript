@@ -489,9 +489,9 @@ def enoify (major, minor):
             return "\\n\\\"Another Day on Earth\\\"" # 2005
         if minor == 11:
             return "\\n\\\"77 Million Paintings\\\"" # 2006
-        if minor == 12:
+        if minor >= 12 and minor <= 13:
             return "\\n\\\"Beyond Even\\\"" # 2007 Collaborative
-        if minor == 13:
+        if minor == 14:
             return "\\n\\\"Making Space \\\"" # 2010
     return "\\\"\\\""
 
