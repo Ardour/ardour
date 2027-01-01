@@ -929,6 +929,12 @@ enum LocateTransportDisposition {
 	RollIfAppropriate
 };
 
+enum LuaSystemExecMode {
+	LuaSystemExecAllow,
+	LuaSystemExecAsk,
+	LuaSystemExecBlock,
+};
+
 
 enum KeyEnforcementPolicy {
  	NoDraw = 0x1, /* do not show visually as candidate for new notes */

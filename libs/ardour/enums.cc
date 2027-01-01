@@ -111,6 +111,7 @@ setup_enum_writer ()
 	Session::PullupFormat _Session_PullupFormat;
 	FadeShape _FadeShape;
 	SnapTarget _SnapTarget;
+	LuaSystemExecMode _LuaSystemExecMode;
 	RegionSelectionAfterSplit _RegionSelectionAfterSplit;
 	RangeSelectionAfterSplit _RangeSelectionAfterSplit;
 	TimeSelectionAfterSectionPaste _TimeSelectionAfterSectionPaste;
@@ -606,6 +607,11 @@ setup_enum_writer ()
 	REGISTER_ENUM (SnapTargetOther);
 	REGISTER_ENUM (SnapTargetBoth);
 	REGISTER (_SnapTarget);
+
+	REGISTER_ENUM (LuaSystemExecAllow);
+	REGISTER_ENUM (LuaSystemExecAsk);
+	REGISTER_ENUM (LuaSystemExecBlock);
+	REGISTER (_LuaSystemExecMode);
 
 	REGISTER_ENUM(SectionSelectNoop);
 	REGISTER_ENUM(SectionSelectClear);
