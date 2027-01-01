@@ -62,17 +62,29 @@ EditorGroupTabs::compute_tabs () const
 
 		std::shared_ptr<RouteGroup> g (tv->route_group ());
 		std::shared_ptr<RouteGroup> tab_group (tab.group.lock());
+		std::shared_ptr<Route> group_bus;
 
-		if (g != tab_group) {
-			if (tab_group) {
-				tab.to = y;
-				tabs.push_back (tab);
-			}
+		if (tab_group) {
+			group_bus = tab_group->subgroup_bus().lock();
+		}
 
-			tab.from = y;
-			tab.group = g;
-			if (g) {
-				tab.color = group_color (g);
+		if (tab_group && group_bus && (group_bus == tv->stripable())) {
+			/* include group bus even though it is not in the group */
+		} else {
+
+			if (g != tab_group) {
+				/* new group, maybe */
+				if (tab_group) {
+					/* yes, add a new Tab to the list */
+					tab.to = y;
+					tabs.push_back (tab);
+				}
+
+				tab.from = y;
+				tab.group = g;
+				if (g) {
+					tab.color = group_color (g);
+				}
 			}
 		}
 
