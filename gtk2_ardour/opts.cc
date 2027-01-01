@@ -78,6 +78,7 @@ print_help (const char *execname)
 		<< _("  -B, --bypass-plugins        Bypass all plugins in an existing session\n")
 		<< _("  -c, --name <name>           Use a specific backend client name, default is ardour\n")
 		<< _("  -d, --disable-plugins       Disable all plugins (safe mode)\n")
+		<< _("  --disable-lua-scripts       Do not load Lua scripts from the session file (paranoid mode)\n")
 #ifndef NDEBUG
 		<< _("  -D, --debug <options>       Set debug flags. Use \"-D list\" to see available options\n")
 #endif
@@ -120,6 +121,7 @@ ARDOUR_COMMAND_LINE::parse_opts (int argc, char *argv[])
 		{ "bindings",            no_argument,       0, 'b' },
 		{ "bypass-plugins",      no_argument,       0, 'B' },
 		{ "disable-plugins",     no_argument,       0, 'd' },
+		{ "disable-lua-scripts", no_argument,       0, 0x100 },
 		{ "debug",               required_argument, 0, 'D' },
 		{ "no-splash",           no_argument,       0, 'n' },
 		{ "menus",               required_argument, 0, 'm' },
@@ -228,6 +230,10 @@ ARDOUR_COMMAND_LINE::parse_opts (int argc, char *argv[])
 
 		case 'k':
 			keybindings_path = optarg;
+			break;
+
+		case 0x100:
+			ARDOUR::Session::set_disable_lua_scripts (true);
 			break;
 
 		default:
