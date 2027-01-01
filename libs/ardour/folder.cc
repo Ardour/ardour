@@ -129,6 +129,7 @@ Folder::clear ()
 void
 Folder::gather ()
 {
+	PresentationInfo::ChangeSuspender cs;
 	uint32_t lowest_order = std::numeric_limits<uint32_t>::max();
 
 	{
