@@ -1590,6 +1590,10 @@ LuaInstance::session_going_away ()
 	second_connection.disconnect ();
 	point_one_second_connection.disconnect ();
 
+	while (!_callbacks.empty ()) {
+		unregister_lua_slot (_callbacks.begin()->first);
+	}
+
 	(*_lua_clear)();
 	for (int i = 0; i < MAX_LUA_ACTION_SCRIPTS; ++i) {
 		ActionChanged (i, ""); /* EMIT SIGNAL */
@@ -2429,8 +2433,6 @@ LuaCallback::session_going_away ()
 
 	SessionHandlePtr::session_going_away ();
 	_session = 0;
-
-	drop_callback (); /* EMIT SIGNAL */
 }
 
 void
