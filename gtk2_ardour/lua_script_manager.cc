@@ -199,6 +199,7 @@ LuaScriptManager::set_session (ARDOUR::Session *s)
 
 	_session->LuaScriptsChanged.connect (_session_script_connection,  invalidator (*this), std::bind (&LuaScriptManager::setup_session_scripts, this), gui_context());
 	setup_session_scripts ();
+	pages.get_nth_page (2)->set_sensitive (!_session->get_disable_lua_scripts ());
 }
 
 void
