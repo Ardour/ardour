@@ -826,6 +826,16 @@ Session::destroy ()
 	DEBUG_TRACE (DEBUG::Destruction, "delete vcas\n");
 	delete _vca_manager;
 
+	DEBUG_TRACE (DEBUG::Destruction, "delete folders\n");
+
+	{
+		PBD::RWLock::WriterLock wl (_folder_lock);
+		for (auto & f : _folders) {
+			f->drop_references ();
+		}
+		_folders.clear ();
+	}
+
 	DEBUG_TRACE (DEBUG::Destruction, "delete routes\n");
 
 	/* reset these three references to special routes before we do the usual route delete thing */
