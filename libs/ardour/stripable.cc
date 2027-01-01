@@ -42,7 +42,6 @@ Stripable::Stripable (Session& s, string const & name, PresentationInfo const & 
 	               Temporal::TimeDomainProvider ((pi.flags() & PresentationInfo::MidiIndicatingFlags) ? Temporal::BeatTime : Temporal::AudioTime))
 	, _presentation_info (pi)
 	, _active_color_picker (0)
-	, _folder_level (0)
 {
 }
 
@@ -57,10 +56,8 @@ void
 Stripable::set_folder_parent (std::shared_ptr<Folder> f)
 {
 	if (f) {
-		_folder_level = f->folder_level() + 1;
 		_folder_parent = f;
 	} else {
-		_folder_level = 0;
 		_folder_parent.reset ();
 	}
 
@@ -81,6 +78,25 @@ Stripable::top_folder_parent() const
 	}
 
 	return pf;
+}
+
+uint32_t
+Stripable::folder_level() const
+{
+	std::shared_ptr<Folder> pf = _folder_parent.lock();
+	uint32_t l = 0;
+
+	while (pf) {
+		++l;
+		std::shared_ptr<Folder> f = pf->folder_parent();
+		if (!f) {
+			break;
+		}
+		pf = f;
+
+	}
+
+	return l;
 }
 
 void
