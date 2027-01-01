@@ -564,8 +564,6 @@ GroupTabs::folderize_selection ()
 void
 GroupTabs::folder_setup_dialog_finished (int r, FolderSetupDialog* d, StripableList sl)
 {
-	std::cerr << "response was " << r << std::endl;
-
 	if (r != RESPONSE_OK) {
 		delete_when_idle (d);
 		return;
