@@ -2957,7 +2957,7 @@ msgstr "błąd zapisu do %1 danych dopasowania tempa"
 
 #: scale.cc:73 session.cc:385
 msgid "Major"
-msgstr "dur"
+msgstr "Dur"
 
 #: scale.cc:73
 msgid "Ionian"

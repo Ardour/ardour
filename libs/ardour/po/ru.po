@@ -2893,7 +2893,7 @@ msgstr "Ошибка записи темпа с поправкой на данн
 
 #: scale.cc:73 session.cc:380
 msgid "Major"
-msgstr "Мажорный"
+msgstr "Мажор"
 
 #: scale.cc:73
 msgid "Ionian"
