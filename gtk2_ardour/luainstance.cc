@@ -1184,6 +1184,7 @@ LuaInstance::register_classes (lua_State* L, bool sandbox)
 		.beginClass <UIConfiguration> ("UIConfiguration")
 		.addFunction ("set_modifier", (void (UIConfiguration::*)(std::string const&, std::string const&))&UIConfiguration::set_modifier)
 #undef  UI_CONFIG_VARIABLE
+#define LUABINDINGS
 
 #define UI_CONFIG_VARIABLE(Type,var,name,value) \
 		.addFunction ("get_" # var, &UIConfiguration::get_##var) \
@@ -1193,6 +1194,7 @@ LuaInstance::register_classes (lua_State* L, bool sandbox)
 #include "ui_config_vars.inc.h"
 
 #undef UI_CONFIG_VARIABLE
+#undef LUABINDINGS
 		.endClass()
 
 		/* enums */
