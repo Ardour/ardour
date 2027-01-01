@@ -80,6 +80,17 @@ void C1GUI::load_plugin_combo_rows()
 		DEBUG_TRACE (DEBUG::Console1, string_compose ("Add Plugin: name %1 / %2\n", pm.second.name, pm.first));
 	}
 	plugins_combo.set_model (plugin_store_model);
+
+	/* keep the selection, and reload the edited mapping which may have got new parameters */
+	if (!plugin_mapping.id.empty ()) {
+		for (auto const& row : plugin_store_model->children ()) {
+			const std::string id = row[plugin_columns.plugin_id];
+			if (id == plugin_mapping.id) {
+				plugins_combo.set_active (row);
+				break;
+			}
+		}
+	}
 }
 
 void
@@ -126,10 +137,6 @@ C1GUI::active_plugin_changed (Gtk::ComboBox* combo)
 		return;
 	}
 
-	if (!plugin_mapping.id.empty ()) {
-		write_plugin_assignment ();
-	}
-
 	plugin_assignment_editor.set_model (Glib::RefPtr<TreeModel> ());
 	plugin_assignment_store->clear ();
 
@@ -138,6 +145,7 @@ C1GUI::active_plugin_changed (Gtk::ComboBox* combo)
 	string new_plugin_name = (*active)[plugin_columns.plugin_name];
 	string new_plugin_id   = (*active)[plugin_columns.plugin_id];
 	DEBUG_TRACE (DEBUG::Console1, string_compose ("Plugin: selected %1 / %2\n", new_plugin_name, new_plugin_id));
+	c1.complete_mapping_file (new_plugin_id);
 	plugin_mapping = c1.pluginMappingMap[new_plugin_id];
 
 	for (auto& parm : plugin_mapping.parameters) {

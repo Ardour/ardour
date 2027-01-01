@@ -31,6 +31,7 @@
 #include "ardour/plugin_insert.h"
 #include "ardour/processor.h"
 #include "ardour/route.h"
+#include "ardour/session.h"
 #include "c1_control.h"
 #include "console1.h"
 
@@ -41,6 +42,26 @@ using namespace Glib;
 using namespace std;
 
 namespace ArdourSurface {
+
+/* Control ports that can be mapped. These are the real port indices, which are not
+ * contiguous if the plugin has audio, hidden or latency ports in between.
+ */
+static std::vector<uint32_t>
+mappable_parameters (const std::shared_ptr<Plugin> plugin)
+{
+	std::vector<uint32_t> ids;
+	for (uint32_t i = 0; i < plugin->parameter_count (); ++i) {
+		if (!plugin->parameter_is_control (i)) {
+			continue;
+		}
+		const std::string n = plugin->describe_parameter (Evoral::Parameter (PluginAutomation, 0, i));
+		if (n == X_ ("hidden") || n == X_ ("latency")) {
+			continue;
+		}
+		ids.push_back (i);
+	}
+	return ids;
+}
 
 bool
 Console1::ensure_config_dir ()
@@ -141,7 +162,7 @@ Console1::load_mapping (XMLNode* mapping_xml)
 }
 
 void
-Console1::create_mapping (const std::shared_ptr<Processor> proc, const std::shared_ptr<Plugin> plugin)
+Console1::create_mapping (const std::shared_ptr<Plugin> plugin)
 {
 	if (plugin->unique_id ().empty ()) {
 		warning << string_compose (_ ("Console1: cannot create a mapping stub for '%1', the plugin has no unique id"), plugin->name ()) << endmsg;
@@ -151,22 +172,15 @@ Console1::create_mapping (const std::shared_ptr<Processor> proc, const std::shar
 	XMLNode node = XMLNode ("c1plugin-mapping");
 	node.set_property ("ID", plugin->unique_id ());
 	node.set_property ("NAME", plugin->name ());
-	int32_t n_controls = -1;
 
-	set<Evoral::Parameter> p = proc->what_can_be_automated ();
-	for (set<Evoral::Parameter>::iterator j = p.begin (); j != p.end (); ++j) {
-		++n_controls;
-		std::string n = proc->describe_parameter (*j);
-		DEBUG_TRACE (DEBUG::Console1, string_compose ("Plugin parameter %1: %2\n", n_controls, n));
-		if (n == "hidden") {
-			continue;
-		}
+	for (const uint32_t param_id : mappable_parameters (plugin)) {
 		ParameterDescriptor parameterDescriptor;
-		plugin->get_parameter_descriptor (n_controls, parameterDescriptor);
+		plugin->get_parameter_descriptor (param_id, parameterDescriptor);
+		DEBUG_TRACE (DEBUG::Console1, string_compose ("Plugin parameter %1: %2\n", param_id, parameterDescriptor.label));
 		XMLNode param = XMLNode ("param-mapping");
-		param.set_property ("id", n_controls);
+		param.set_property ("id", param_id);
 		XMLNode name = XMLNode ("name");
-		XMLNode c = XMLNode ("c", plugin->parameter_label (n_controls).c_str ());
+		XMLNode c    = XMLNode ("c", plugin->parameter_label (param_id).c_str ());
 		name.add_child_copy (c);
 		XMLNode mapping = XMLNode ("mapping");
 		mapping.set_property ("shift", "false");
@@ -193,6 +207,56 @@ Console1::create_mapping (const std::shared_ptr<Processor> proc, const std::shar
 	}
 	tree->set_root (0);
 	delete tree;
+}
+
+bool
+Console1::complete_mapping (const std::shared_ptr<Plugin> plugin, PluginMapping& mapping)
+{
+	bool changed = false;
+	for (const uint32_t param_id : mappable_parameters (plugin)) {
+		if (mapping.parameters.find (param_id) != mapping.parameters.end ()) {
+			continue;
+		}
+		ParameterDescriptor parameterDescriptor;
+		plugin->get_parameter_descriptor (param_id, parameterDescriptor);
+		PluginParameterMapping parmap;
+		parmap.paramIndex            = param_id;
+		parmap.name                  = plugin->parameter_label (param_id);
+		parmap.is_switch             = parameterDescriptor.toggled;
+		mapping.parameters[param_id] = std::move (parmap);
+		mapping.unsaved              = true;
+		changed                      = true;
+	}
+	return changed;
+}
+
+void
+Console1::complete_mapping_file (const std::string& plugin_id)
+{
+	PluginMappingMap::iterator m = pluginMappingMap.find (plugin_id);
+	if (plugin_id.empty () || m == pluginMappingMap.end ()) {
+		return;
+	}
+
+	std::shared_ptr<Plugin>          plugin;
+	std::shared_ptr<RouteList const> routes = session->get_routes ();
+	for (auto const& r : *routes) {
+		std::shared_ptr<Processor> proc;
+		for (uint32_t i = 0; !plugin && (proc = r->nth_plugin (i)); ++i) {
+			std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (proc);
+			if (pi && pi->plugin () && pi->plugin ()->unique_id () == plugin_id) {
+				plugin = pi->plugin ();
+			}
+		}
+		if (plugin) {
+			complete_mapping (plugin, m->second);
+			break;
+		}
+	}
+
+	if (m->second.unsaved) {
+		write_plugin_mapping (m->second);
+	}
 }
 
 void
@@ -400,7 +464,6 @@ Console1::spill_plugins (const int32_t plugin_index)
 	if (!proc)
 		return false;
 
-	int32_t n_controls = -1;
 	DEBUG_TRACE (DEBUG::Console1, string_compose ("Found plugin %1\n", proc->name ()));
 	std::shared_ptr<PluginInsert> plugin_insert = std::dynamic_pointer_cast<PluginInsert> (proc);
 	if (!plugin_insert)
@@ -417,15 +480,14 @@ Console1::spill_plugins (const int32_t plugin_index)
 		std::function<void ()> plugin_mapping = [=] () -> void { cb->set_led_state (!plugin_insert->enabled ()); };
 		cb->set_plugin_action ([=] (uint32_t val) {
 			plugin_insert->enable (val == 0);
-			DEBUG_TRACE (DEBUG::Console1,
-			             string_compose ("ControllerButton Plugin parameter %1: %2 \n", n_controls, val));
+			DEBUG_TRACE (DEBUG::Console1, string_compose ("ControllerButton Plugin bypass: %1\n", val));
 		});
 
 		plugin_insert->ActiveChanged.connect (
 		  plugin_connections, MISSING_INVALIDATOR, std::bind (plugin_mapping), this);
 		plugin_insert->ActiveChanged ();
 	} catch (ControlNotFoundException const&) {
-		DEBUG_TRACE (DEBUG::Console1, string_compose ("No ControllerButton found %1\n", n_controls));
+		DEBUG_TRACE (DEBUG::Console1, "No ControllerButton found for plugin bypass\n");
 	}
 	PluginMappingMap::iterator pmmit = pluginMappingMap.find (plugin->unique_id ());
 	mapping_found = (pmmit != pluginMappingMap.end ());
@@ -435,9 +497,14 @@ Console1::spill_plugins (const int32_t plugin_index)
 	                             plugin->name (), plugin->unique_id (), mapping_found, create_mapping_stubs));
 	if (!mapping_found) {
 		if (create_mapping_stubs) {
-			create_mapping (proc, plugin);
+			create_mapping (plugin);
 		}
 		return true;
+	}
+
+	/* mapping files may lack parameters, offer those in the editor as well */
+	if (complete_mapping (plugin, pmmit->second)) {
+		PluginStubAdded ();
 	}
 
 	PluginMapping pluginMapping = pmmit->second;
@@ -445,44 +512,35 @@ Console1::spill_plugins (const int32_t plugin_index)
 	DEBUG_TRACE (DEBUG::Console1,
 	             string_compose ("Plugin mapping found for id %1, name %2\n", pluginMapping.id, pluginMapping.name));
 
-	set<Evoral::Parameter> p = proc->what_can_be_automated ();
-
-	for (set<Evoral::Parameter>::iterator j = p.begin (); j != p.end (); ++j) {
-		++n_controls;
-		std::string n = proc->describe_parameter (*j);
-		DEBUG_TRACE (DEBUG::Console1, string_compose ("Plugin parameter %1: %2\n", n_controls, n));
-		if (n == "hidden") {
-			continue;
-		}
+	for (const uint32_t param_id : mappable_parameters (plugin)) {
+		const std::string n = plugin->describe_parameter (Evoral::Parameter (PluginAutomation, 0, param_id));
+		DEBUG_TRACE (DEBUG::Console1, string_compose ("Plugin parameter %1: %2\n", param_id, n));
 		ParameterDescriptor parameterDescriptor;
-		plugin->get_parameter_descriptor (n_controls, parameterDescriptor);
-		if (plugin->parameter_is_control (n_controls)) {
-			DEBUG_TRACE (DEBUG::Console1, "parameter is control\n");
-		}
-		if (plugin->parameter_is_output (n_controls)) {
-			DEBUG_TRACE (DEBUG::Console1, "parameter is output\n");
-		}
-		if (plugin->parameter_is_audio (n_controls)) {
-			DEBUG_TRACE (DEBUG::Console1, "parameter is audio\n");
-		}
-		if (plugin->parameter_is_output (n_controls)) {
-			PluginParameterMapping ppm = pluginMapping.parameters[n_controls];
-			std::shared_ptr<ReadOnlyControl> ro = plugin_insert->control_output (n_controls);
+		plugin->get_parameter_descriptor (param_id, parameterDescriptor);
+		if (plugin->parameter_is_output (param_id)) {
+			PluginParameterMapping           ppm = pluginMapping.parameters[param_id];
+			std::shared_ptr<ReadOnlyControl> ro  = plugin_insert->control_output (param_id);
 			if (ro && ppm.controllerId != ControllerID::CONTROLLER_NONE && meters.count (ppm.controllerId)) {
 				PluginMeter pm;
 				pm.id = ppm.controllerId;
 				pm.control = ro;
 				pm.descriptor = parameterDescriptor;
+				pm.param_id   = param_id;
+				float dB;
+				/* the scale of the gate meter is not in dB */
+				if (pm.id != ControllerID::SHAPE_METER && printed_dB (*plugin, param_id, parameterDescriptor, dB)) {
+					pm.dB_printer = plugin;
+				}
 				plugin_meters.push_back (pm);
 				plugin_labels[ppm.controllerId] = n;
 			}
 			continue;
 		}
-		if (plugin->parameter_is_input (n_controls)) {
+		if (plugin->parameter_is_input (param_id)) {
 			std::shared_ptr<AutomationControl> c =
-			  plugin_insert->automation_control (Evoral::Parameter (PluginAutomation, 0, n_controls));
+			    plugin_insert->automation_control (Evoral::Parameter (PluginAutomation, 0, param_id));
 			if (c) {
-				PluginParameterMapping ppm = pluginMapping.parameters[n_controls];
+				PluginParameterMapping ppm = pluginMapping.parameters[param_id];
 				if (ppm.controllerId == ControllerID::CONTROLLER_NONE) {
 					continue;
 				}
@@ -505,16 +563,16 @@ Console1::spill_plugins (const int32_t plugin_index)
 							double v = parameterDescriptor.to_interface (c->get_value (), true);
 							e->set_value (v * 127);
 							DEBUG_TRACE (
-							  DEBUG::Console1,
-							  string_compose ("<-Encoder Plugin parameter %1: %2 - %3\n", n_controls, v * 127, v));
+							    DEBUG::Console1,
+							    string_compose ("<-Encoder Plugin parameter %1: %2 - %3\n", param_id, v * 127, v));
 						};
 						auto action = [=] (uint32_t val) {
 							double v = val / 127.f;
 							c->set_value (parameterDescriptor.from_interface (v, true),
 							              PBD::Controllable::GroupControlDisposition::UseGroup);
 							DEBUG_TRACE (
-							  DEBUG::Console1,
-							  string_compose ("->Encoder Plugin parameter %1: %2 - %3\n", n_controls, val, v));
+							    DEBUG::Console1,
+							    string_compose ("->Encoder Plugin parameter %1: %2 - %3\n", param_id, val, v));
 						};
 						if (ppm.shift) {
 							e->set_plugin_shift_action (action);
@@ -529,7 +587,7 @@ Console1::spill_plugins (const int32_t plugin_index)
 						c->Changed (true, PBD::Controllable::GroupControlDisposition::UseGroup);
 						continue;
 					} catch (ControlNotFoundException const&) {
-						DEBUG_TRACE (DEBUG::Console1, string_compose ("No Encoder found %1\n", n_controls));
+						DEBUG_TRACE (DEBUG::Console1, string_compose ("No Encoder found %1\n", param_id));
 					}
 				} else {
 					try {
@@ -539,7 +597,7 @@ Console1::spill_plugins (const int32_t plugin_index)
 							cb->set_led_state (c->get_value ());
 							DEBUG_TRACE (DEBUG::Console1,
 							             string_compose ("<-ControllerButton Plugin parameter %1: %2 \n",
-							                             n_controls,
+							                             param_id,
 							                             c->get_value ()));
 						};
 						auto action = [=] (uint32_t val) {
@@ -547,8 +605,8 @@ Console1::spill_plugins (const int32_t plugin_index)
 							c->set_value (parameterDescriptor.from_interface (v, true),
 							              PBD::Controllable::GroupControlDisposition::UseGroup);
 							DEBUG_TRACE (
-							  DEBUG::Console1,
-							  string_compose ("->ControllerButton Plugin parameter %1: %2 - %3\n", n_controls, val, v));
+							    DEBUG::Console1,
+							    string_compose ("->ControllerButton Plugin parameter %1: %2 - %3\n", param_id, val, v));
 						};
 						if (ppm.shift) {
 							cb->set_plugin_shift_action (action);
@@ -564,7 +622,7 @@ Console1::spill_plugins (const int32_t plugin_index)
 						c->Changed (true, PBD::Controllable::GroupControlDisposition::UseGroup);
 						continue;
 					} catch (ControlNotFoundException const&) {
-						DEBUG_TRACE (DEBUG::Console1, string_compose ("No ControllerButton found %1\n", n_controls));
+						DEBUG_TRACE (DEBUG::Console1, string_compose ("No ControllerButton found %1\n", param_id));
 					}
 				}
 			}

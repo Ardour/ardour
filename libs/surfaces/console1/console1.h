@@ -476,11 +476,19 @@ private:
 		ControllerID id;
 		std::shared_ptr<ARDOUR::ReadOnlyControl> control;
 		ARDOUR::ParameterDescriptor descriptor;
+		/* only set if the value is normalized, but the plugin prints it in dB */
+		std::weak_ptr<ARDOUR::Plugin> dB_printer;
+		uint32_t                      param_id   = 0;
 		uint32_t last_value = 0xffffffff;
 	};
 	std::vector<PluginMeter> plugin_meters;
 	bool plugin_meter_active (ControllerID id) const;
+	uint32_t                 plugin_meter_value (ControllerID id, const ARDOUR::ParameterDescriptor& desc, float val);
+	uint32_t                 dB_to_meter_value (ControllerID id, float dB);
+	static bool              printed_dB (const ARDOUR::Plugin& plugin, uint32_t param_id, const ARDOUR::ParameterDescriptor& desc, float& dB);
 	void update_plugin_meters ();
+	std::set<ControllerID>   used_input_meters;
+	void                     clear_unused_input_meters ();
 
 	void map_stripable_state ();
 
@@ -687,6 +695,8 @@ public:
 		std::string id;
 		std::string name;
 		bool configured = true;
+		/* has parameters that are not in the mapping file yet */
+		bool         unsaved = false;
 		ParameterMap parameters;
 	};
 
@@ -709,13 +719,17 @@ public:
 	const std::string findControllerNameById (const ControllerID id);
 	uint32_t load_mappings ();
 	void write_plugin_mapping (PluginMapping& mapping);
+	/* add parameters missing in the mapping file, if the session has an instance of the plugin */
+	void complete_mapping_file (const std::string& plugin_id);
 
 private:
 
 	/* plugin handling */
 	bool ensure_config_dir ();
 	bool load_mapping (XMLNode* fin);
-	void create_mapping (const std::shared_ptr<ARDOUR::Processor> proc, const std::shared_ptr<ARDOUR::Plugin> plugin);
+	void create_mapping (const std::shared_ptr<ARDOUR::Plugin> plugin);
+	/* add parameters missing in the mapping, returns true if there were any */
+	bool complete_mapping (const std::shared_ptr<ARDOUR::Plugin> plugin, PluginMapping& mapping);
 
 	bool spill_plugins (const int32_t plugin_index);
 

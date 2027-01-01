@@ -22,13 +22,16 @@
 
 #include "pbd/controllable.h"
 #include "pbd/i18n.h"
+#include "pbd/replace_all.h"
 
 #include "ardour/audioengine.h"
+#include "ardour/dB.h"
 #include "ardour/debug.h"
 #include "ardour/filesystem_paths.h"
 #include "ardour/meter.h"
 #include "ardour/monitor_control.h"
 #include "ardour/phase_control.h"
+#include "ardour/plugin.h"
 #include "ardour/readonly_control.h"
 #include "ardour/route.h"
 #include "ardour/selection.h"
@@ -131,7 +134,6 @@ Console1::get_state () const
 int
 Console1::set_state (const XMLNode& node, int version)
 {
-	MIDISurface::set_state (node, version);
 	std::string tmp;
 	node.get_property ("swap-solo-mute", tmp);
 	swap_solo_mute = (tmp == "1");
@@ -143,6 +145,19 @@ Console1::set_state (const XMLNode& node, int version)
 	band_q_as_send = (tmp == "1");
 	node.get_property("create-mapping-stubs", tmp);
 	create_mapping_stubs = (tmp == "1");
+
+	if (MIDISurface::set_state (node, version)) {
+		return -1;
+	}
+
+	/* This only recalled the connections. Surfaces are created after the session has
+	 * reconnected all ports, so do that here. The device may be used right away: keep
+	 * it last.
+	 */
+	if (input_port () && output_port ()) {
+		input_port ()->reconnect ();
+		output_port ()->reconnect ();
+	}
 	return 0;
 }
 
@@ -486,6 +501,8 @@ Console1::setup_controls ()
 	new Meter (this, ControllerID::COMP_METER, std::function<void ()> ([] () {}));
 
 	/* Output Section */
+	new Meter (this, ControllerID::INPUT_METER_L, std::function<void ()> ([] () {}));
+	new Meter (this, ControllerID::INPUT_METER_R, std::function<void ()> ([] () {}));
 	new Meter (this, ControllerID::OUTPUT_METER_L, std::function<void ()> ([] () {}));
 	new Meter (this, ControllerID::OUTPUT_METER_R, std::function<void ()> ([] () {}));
 }
@@ -1097,6 +1114,7 @@ Console1::periodic ()
 {
 	periodic_update_meter ();
 	update_plugin_meters ();
+	clear_unused_input_meters ();
 	return true;
 }
 
@@ -1185,6 +1203,110 @@ Console1::plugin_meter_active (ControllerID id) const
 	return false;
 }
 
+/*
+ * Some fixes for the gain reduction meter - not sure if this makes sense for all plugins.
+ * Position (0..1) on the printed scale of the compressor meter. It has 11 LEDs,
+ * 20, 10, 6, 3 and 0 dB of gain reduction are at LED 0, 3, 5, 7 and 10.
+ */
+static double
+gain_reduction_to_position (double dB)
+{
+	static const double scale[][2] = { { 0, 1.0 }, { 3, 0.7 }, { 6, 0.5 }, { 10, 0.3 }, { 20, 0.0 } };
+
+	if (!(dB > 0)) {
+		return 1.0;
+	}
+	for (size_t i = 1; i < sizeof (scale) / sizeof (scale[0]); ++i) {
+		if (dB <= scale[i][0]) {
+			const double f = (dB - scale[i - 1][0]) / (scale[i][0] - scale[i - 1][0]);
+			return scale[i - 1][1] + f * (scale[i][1] - scale[i - 1][1]);
+		}
+	}
+	return 0.0;
+}
+
+/* The value is a linear gain coefficient, as declared by the unit "G" (e.g. LSP) */
+static bool
+has_gain_unit (const ParameterDescriptor& desc)
+{
+	const std::string& f = desc.print_fmt;
+	return f.size () > 2 && f.compare (f.size () - 2, 2, " G") == 0;
+}
+
+/* Gain reduction as linear gain coefficient, 1 is no reduction. Without a unit this
+ * is a range up to 1 that does not include 0 (e.g. Calf), or that rests at 1.
+ */
+static bool
+is_reduction_gain (const ParameterDescriptor& desc)
+{
+	return has_gain_unit (desc) || (desc.upper == 1 && (desc.lower > 0 || desc.normal == 1));
+}
+
+uint32_t
+Console1::dB_to_meter_value (ControllerID id, float dB)
+{
+	if (id == COMP_METER) {
+		/* plugins use either sign, and there is no infinite reduction */
+		return std::lround (127.0 * gain_reduction_to_position (std::isfinite (dB) ? std::fabs (dB) : 0));
+	}
+	return std::lround (calculate_meter (dB));
+}
+
+/* Many VST3 plugins only have normalized values (0..1), but print them in dB.
+ * This is independent of the scale and the direction of the normalized value.
+ */
+bool
+Console1::printed_dB (const Plugin& plugin, uint32_t param_id, const ParameterDescriptor& desc, float& dB)
+{
+	std::string text;
+	if (desc.lower != 0 || desc.upper != 1 || !plugin.print_parameter (param_id, text)) {
+		return false;
+	}
+	if (desc.unit != ParameterDescriptor::DB && text.find ("dB") == std::string::npos) {
+		return false;
+	}
+	replace_all (text, "\xe2\x88\x92", "-");
+	replace_all (text, "\xe2\x88\x9e", "inf");
+	replace_all (text, ",", ".");
+
+	char* end;
+	dB = g_ascii_strtod (text.c_str (), &end);
+	return end != text.c_str ();
+}
+
+uint32_t
+Console1::plugin_meter_value (ControllerID id, const ParameterDescriptor& desc, float val)
+{
+	const bool reduction = (id == COMP_METER || id == SHAPE_METER);
+
+	if (reduction && is_reduction_gain (desc)) {
+		/* the printed scale matches a gain coefficient: 6 dB is at the center */
+		return std::lround (127.0 * std::min (1.0, std::max (0.0, (double)val)));
+	}
+	if (!reduction && has_gain_unit (desc)) {
+		return std::lround (calculate_meter (accurate_coefficient_to_dB (val)));
+	}
+
+	/* The dB unit is not reliable: plugins use custom ones, or set it for normalized
+	 * values. So use the range to find out if the value is in dB.
+	 */
+	if (id == COMP_METER) {
+		if ((desc.lower == 0 && desc.upper >= 10 && desc.upper < 100) || (desc.upper == 0 && desc.lower <= -10)) {
+			return dB_to_meter_value (id, val);
+		}
+	} else if (!reduction && desc.lower <= -20) {
+		return dB_to_meter_value (id, val);
+	}
+
+	double v = desc.to_interface (val, true);
+	v        = std::min (1.0, std::max (0.0, v));
+	/* the reduction meters rest at full scale */
+	if (reduction) {
+		v = 1.0 - v;
+	}
+	return std::lround (v * 127.0);
+}
+
 void
 Console1::update_plugin_meters ()
 {
@@ -1192,20 +1314,35 @@ Console1::update_plugin_meters ()
 		return;
 	}
 	for (auto& pm : plugin_meters) {
-		double v = pm.descriptor.to_interface (pm.control->get_parameter (), true);
-		v = std::min (1.0, std::max (0.0, v));
-		/* the reduction meters rest at full scale */
-		if (pm.id == COMP_METER || pm.id == SHAPE_METER) {
-			v = 1.0 - v;
+		uint32_t                      val     = plugin_meter_value (pm.id, pm.descriptor, pm.control->get_parameter ());
+		const std::shared_ptr<Plugin> printer = pm.dB_printer.lock ();
+		float                         dB;
+		if (printer && printed_dB (*printer, pm.param_id, pm.descriptor, dB)) {
+			val = dB_to_meter_value (pm.id, dB);
 		}
-		uint32_t val = static_cast<uint32_t> (std::lround (v * 127.0));
 		if (val == pm.last_value) {
 			continue;
 		}
 		pm.last_value = val;
 		try {
 			get_meter (pm.id)->set_value (val);
+			if (pm.id == INPUT_METER_L || pm.id == INPUT_METER_R) {
+				used_input_meters.insert (pm.id);
+			}
 		} catch (ControlNotFoundException const&) {
+		}
+	}
+}
+
+/* Only plugins use the input meters. Unlike the others there is no built-in
+ * value that replaces the last one of the plugin.
+ */
+void
+Console1::clear_unused_input_meters ()
+{
+	for (ControllerID id : { INPUT_METER_L, INPUT_METER_R }) {
+		if (!plugin_meter_active (id) && used_input_meters.erase (id)) {
+			get_meter (id)->set_value (0);
 		}
 	}
 }
