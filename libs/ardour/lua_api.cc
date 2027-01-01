@@ -672,8 +672,10 @@ ARDOUR::LuaAPI::simple_export (lua_State* L)
 void
 ARDOUR::LuaAPI::segfault ()
 {
+#ifndef NDEBUG
 	int* p = NULL;
 	*p = 0;
+#endif
 }
 
 #ifdef PLATFORM_WINDOWS
