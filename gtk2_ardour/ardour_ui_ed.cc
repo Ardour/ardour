@@ -49,6 +49,7 @@
 
 #include "gtkmm2ext/cairo_packer.h"
 #include "gtkmm2ext/utils.h"
+#include "gtkmm2ext/window_geometry_state.h"
 #include "gtkmm2ext/window_title.h"
 
 #include "widgets/tearoff.h"
@@ -1015,17 +1016,20 @@ ARDOUR_UI::save_ardour_state ()
 	XMLNode* window_node = new XMLNode (X_("UI"));
 	window_node->set_property (_status_bar_visibility.get_state_name().c_str(), _status_bar_visibility.get_state_value ());
 
-	/* main window */
-
-	gint mx, my, mw, mh;
-	_main_window.get_position (mx, my);
-	_main_window.get_size (mw, mh);
-
+	/* main window
+	   Ardour remembers window geometry on saving/quitting and tries to restore
+	   it at next startup, but it do not remember the current window state (e.g.
+	   maximized or full screen). This implementation causes some minor problems
+	   on some platforms (see #10009). To fix this, I'd like to remember the
+	   window geometry in normal state, as well as its current state. I made
+	   this decision by observing the behavior of Windows Explorer which does
+	   the same thing I want to do here. This should be pretty easy to implement
+	   this on Windows since there is `GetWindowPlacement/SetWindowPlacement`.
+	   And for macOS, there's `NSWindowRestoration`.
+	*/
 	XMLNode main_window_node (X_("Main"));
-	main_window_node.set_property (X_("x"), mx);
-	main_window_node.set_property (X_("y"), my);
-	main_window_node.set_property (X_("w"), mw);
-	main_window_node.set_property (X_("h"), mh);
+	XMLNode* geometry_state = main_window_node.add_child ("GeometryState");
+	Gtkmm2ext::get_geometry_state (_main_window, *geometry_state);
 
 	string current_tab;
 	int current_page_number = _tabs.get_current_page ();

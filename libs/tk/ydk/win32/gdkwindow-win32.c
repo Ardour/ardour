@@ -3641,7 +3641,7 @@ gdk_window_fullscreen (GdkWindow *window)
       gdk_synthesize_window_state (window, 0, GDK_WINDOW_STATE_FULLSCREEN);
 
       SetWindowLong (GDK_WINDOW_HWND (window), GWL_STYLE, 
-                     (fi->style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+                     (fi->style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP | WS_MAXIMIZE);
 
       API_CALL (SetWindowPos, (GDK_WINDOW_HWND (window), HWND_TOP,
 			       x, y, width, height,
